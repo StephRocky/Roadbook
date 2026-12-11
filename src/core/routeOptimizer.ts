@@ -1,268 +1,122 @@
 import type { TimeSlot, Waypoint } from './types'
 
-const SLOT_ORDER: Record<TimeSlot, number> = {
-  morning: 9 * 60,
-  noon: 12 * 60 + 30,
-  afternoon: 15 * 60,
-  evening: 18 * 60 + 30,
-  night: 20 * 60 + 30
-}
+const SLOT_MIN: Record<TimeSlot, number> = { morning: 540, noon: 750, afternoon: 900, evening: 1110, night: 1230 }
+const SLOTS: TimeSlot[] = ['morning', 'noon', 'afternoon', 'evening', 'night']
+const RAD = Math.PI / 180
 
-/** Haversine distance in kilometers */
 export function haversineKm(a: { lng: number; lat: number }, b: { lng: number; lat: number }): number {
-  const R = 6371
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180
-  const lat1 = (a.lat * Math.PI) / 180
-  const lat2 = (b.lat * Math.PI) / 180
-  const s =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
-  return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s))
+  const dLat = (b.lat - a.lat) * RAD, dLng = (b.lng - a.lng) * RAD
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLng / 2) ** 2
+  return 12742 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s))
 }
 
-export function totalRouteDistanceKm(points: Waypoint[]): number {
+export function totalRouteDistanceKm(pts: Waypoint[]): number {
   let sum = 0
-  for (let i = 0; i < points.length - 1; i++) {
-    sum += haversineKm(points[i], points[i + 1])
-  }
+  for (let i = 0; i < pts.length - 1; i++) sum += haversineKm(pts[i], pts[i + 1])
   return Number(sum.toFixed(2))
 }
 
-function parseHardMinutes(time?: string): number {
-  if (!time) return 12 * 60
-  const m = time.match(/^(\d{1,2}):(\d{2})$/)
-  if (!m) return 12 * 60
-  return Number(m[1]) * 60 + Number(m[2])
+function parseMin(t?: string) {
+  const m = t?.match(/^(\d{1,2}):(\d{2})$/)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 720
 }
 
-/** Nearest Neighbor + 2-opt TSP for a segment with optional fixed start & end anchors */
-function solveSegmentTsp(nodes: Waypoint[], fixedStart?: Waypoint, fixedEnd?: Waypoint): Waypoint[] {
+function solveTsp(nodes: Waypoint[], start?: Waypoint, end?: Waypoint): Waypoint[] {
   if (nodes.length <= 1) return [...nodes]
-
-  const unvisited = [...nodes]
-  const ordered: Waypoint[] = []
-  let cursor = fixedStart || unvisited.shift()!
-  if (!fixedStart) ordered.push(cursor)
-
-  while (unvisited.length > 0) {
-    let bestIdx = 0
-    let bestCost = Infinity
-    for (let i = 0; i < unvisited.length; i++) {
-      const d = haversineKm(cursor, unvisited[i])
-      if (d < bestCost) {
-        bestCost = d
-        bestIdx = i
-      }
+  const pool = [...nodes], ord: Waypoint[] = []
+  let cur = start || pool.shift()!
+  if (!start) ord.push(cur)
+  while (pool.length) {
+    let bi = 0, bc = Infinity
+    for (let i = 0; i < pool.length; i++) {
+      const d = haversineKm(cur, pool[i])
+      if (d < bc) { bc = d; bi = i }
     }
-    const next = unvisited.splice(bestIdx, 1)[0]
-    ordered.push(next)
-    cursor = next
+    cur = pool.splice(bi, 1)[0]
+    ord.push(cur)
   }
 
-  // 2-opt improvement
-  const chainCost = (arr: Waypoint[]) => {
+  const cost = (arr: Waypoint[]) => {
     let c = 0
-    const full = [
-      ...(fixedStart ? [fixedStart] : []),
-      ...arr,
-      ...(fixedEnd ? [fixedEnd] : [])
-    ]
-    for (let i = 0; i < full.length - 1; i++) {
-      c += haversineKm(full[i], full[i + 1])
-    }
+    if (start && arr.length) c += haversineKm(start, arr[0])
+    for (let i = 0; i < arr.length - 1; i++) c += haversineKm(arr[i], arr[i + 1])
+    if (end && arr.length) c += haversineKm(arr[arr.length - 1], end)
     return c
   }
 
-  let improved = true
-  let best = [...ordered]
-  let bestDist = chainCost(best)
-  let guard = 0
-
-  while (improved && guard < 40) {
+  let best = ord, bestD = cost(best), improved = true, guard = 0
+  while (improved && guard++ < 40) {
     improved = false
-    guard++
     for (let i = 0; i < best.length - 1; i++) {
       for (let j = i + 1; j < best.length; j++) {
-        const candidate = [
-          ...best.slice(0, i),
-          ...best.slice(i, j + 1).reverse(),
-          ...best.slice(j + 1)
-        ]
-        const d = chainCost(candidate)
-        if (d + 0.001 < bestDist) {
-          best = candidate
-          bestDist = d
-          improved = true
-        }
+        const cand = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)]
+        const d = cost(cand)
+        if (d + 0.001 < bestD) { best = cand; bestD = d; improved = true }
       }
     }
   }
-
   return best
 }
 
-/**
- * Spatial-Temporal Balanced Route Optimizer:
- * 1. Respects user-selected Start & End anchors (e.g., today's hotel -> tomorrow's hotel).
- * 2. Hard time anchors (e.g., @15:00) form chronological milestones.
- * 3. Soft time slots (morning/noon/afternoon/evening/night) stay inside compatible chronological buckets.
- * 4. Free waypoints are assigned to the nearest spatial-temporal bucket and ordered via 2-opt TSP.
- */
-export function optimizeDayWaypoints(waypoints: Waypoint[]): {
-  optimized: Waypoint[]
-  beforeKm: number
-  afterKm: number
-  summary: string
-} {
-  const beforeKm = totalRouteDistanceKm(waypoints)
-  if (waypoints.length <= 2) {
-    return {
-      optimized: [...waypoints],
-      beforeKm,
-      afterKm: beforeKm,
-      summary: '点位不足 3 个，保持当前顺序。'
+export function optimizeDayWaypoints(wps: Waypoint[]) {
+  const beforeKm = totalRouteDistanceKm(wps)
+  if (wps.length <= 2) return { optimized: [...wps], beforeKm, afterKm: beforeKm, summary: '点位不足 3 个，保持当前顺序。' }
+
+  const start = wps.find((w) => w.isStart)
+  const end = wps.find((w) => w.isEnd && w.id !== start?.id)
+  const mid = wps.filter((w) => w.id !== start?.id && w.id !== end?.id)
+  const hard = mid.filter((w) => w.timeConstraint.type === 'hard').sort((a, b) => parseMin(a.timeConstraint.time) - parseMin(b.timeConstraint.time))
+  const soft = mid.filter((w) => w.timeConstraint.type === 'soft')
+  const free = mid.filter((w) => w.timeConstraint.type === 'none')
+
+  if (!hard.length) {
+    if (!soft.length) {
+      const opt = [...(start ? [start] : []), ...solveTsp(free, start, end), ...(end ? [end] : [])]
+      const afterKm = totalRouteDistanceKm(opt)
+      return { optimized: opt, beforeKm, afterKm, summary: `已完成纯空间 TSP 顺路排线，总距离 ${beforeKm} km → ${afterKm} km。` }
     }
+    const buckets: Record<TimeSlot, Waypoint[]> = { morning: [], noon: [], afternoon: [], evening: [], night: [] }
+    for (const s of soft) buckets[s.timeConstraint.slot || 'afternoon'].push(s)
+    for (const f of free) buckets[start && haversineKm(start, f) < 3.5 ? 'morning' : 'afternoon'].push(f)
+
+    const out: Waypoint[] = start ? [start] : []
+    let prev = start
+    for (let i = 0; i < SLOTS.length; i++) {
+      const b = buckets[SLOTS[i]]
+      if (!b.length) continue
+      const next = SLOTS.slice(i + 1).map((k) => buckets[k]).find((x) => x.length)?.[0] || end
+      const solved = solveTsp(b, prev, next)
+      out.push(...solved)
+      prev = solved[solved.length - 1]
+    }
+    if (end) out.push(end)
+    const afterKm = totalRouteDistanceKm(out)
+    return { optimized: out, beforeKm, afterKm, summary: `已兼顾软时段偏好（上午/夜游等）与空间顺路优化：${beforeKm} km → ${afterKm} km。` }
   }
 
-  const startNode = waypoints.find((w) => w.isStart)
-  const endNode = waypoints.find((w) => w.isEnd && w.id !== startNode?.id)
-
-  const middle = waypoints.filter((w) => w.id !== startNode?.id && w.id !== endNode?.id)
-
-  const hardNodes = middle
-    .filter((w) => w.timeConstraint.type === 'hard')
-    .sort((a, b) => parseHardMinutes(a.timeConstraint.time) - parseHardMinutes(b.timeConstraint.time))
-
-  const softNodes = middle.filter((w) => w.timeConstraint.type === 'soft')
-  const freeNodes = middle.filter((w) => w.timeConstraint.type === 'none')
-
-  // Case A: No hard time anchors -> bucket by soft slots + TSP within each slot
-  if (hardNodes.length === 0) {
-    const slotBuckets: Record<TimeSlot, Waypoint[]> = {
-      morning: [],
-      noon: [],
-      afternoon: [],
-      evening: [],
-      night: []
+  const segs: Waypoint[][] = Array.from({ length: hard.length + 1 }, () => [])
+  const bounds = hard.map((h) => parseMin(h.timeConstraint.time))
+  for (const s of soft) {
+    const idx = bounds.findIndex((m) => SLOT_MIN[s.timeConstraint.slot || 'afternoon'] < m)
+    segs[idx === -1 ? hard.length : idx].push(s)
+  }
+  const anchors = [start, ...hard, end]
+  for (const f of free) {
+    let bestSeg = 0, bestDetour = Infinity
+    for (let i = 0; i < segs.length; i++) {
+      const l = anchors[i], r = anchors[i + 1]
+      const det = l && r ? haversineKm(l, f) + haversineKm(f, r) - haversineKm(l, r) : l ? haversineKm(l, f) : r ? haversineKm(f, r) : 0
+      if (det < bestDetour) { bestDetour = det; bestSeg = i }
     }
-
-    for (const s of softNodes) {
-      const slot = s.timeConstraint.slot || 'afternoon'
-      slotBuckets[slot].push(s)
-    }
-
-    // Place free nodes into the morning/afternoon main daytime flow unless no soft slots exist
-    if (softNodes.length === 0) {
-      const ordered = solveSegmentTsp(freeNodes, startNode, endNode)
-      const optimized = [
-        ...(startNode ? [startNode] : []),
-        ...ordered,
-        ...(endNode ? [endNode] : [])
-      ]
-      const afterKm = totalRouteDistanceKm(optimized)
-      return {
-        optimized,
-        beforeKm,
-        afterKm,
-        summary: `已完成纯空间 TSP 顺路排线，总距离 ${beforeKm} km → ${afterKm} km。`
-      }
-    }
-
-    // Distribute free nodes into daytime bucket ('afternoon' or 'morning' based on proximity to start)
-    for (const f of freeNodes) {
-      if (startNode && haversineKm(startNode, f) < 3.5) {
-        slotBuckets.morning.push(f)
-      } else {
-        slotBuckets.afternoon.push(f)
-      }
-    }
-
-    const slotOrder: TimeSlot[] = ['morning', 'noon', 'afternoon', 'evening', 'night']
-    const result: Waypoint[] = startNode ? [startNode] : []
-    let prevAnchor: Waypoint | undefined = startNode
-
-    for (let i = 0; i < slotOrder.length; i++) {
-      const bucket = slotBuckets[slotOrder[i]]
-      if (bucket.length === 0) continue
-      const nextBucket = slotOrder
-        .slice(i + 1)
-        .map((k) => slotBuckets[k])
-        .find((b) => b.length > 0)
-      const nextAnchor = nextBucket?.[0] || endNode
-      const solved = solveSegmentTsp(bucket, prevAnchor, nextAnchor)
-      result.push(...solved)
-      prevAnchor = solved[solved.length - 1]
-    }
-
-    if (endNode) result.push(endNode)
-    const afterKm = totalRouteDistanceKm(result)
-    return {
-      optimized: result,
-      beforeKm,
-      afterKm,
-      summary: `已兼顾软时段偏好（上午/夜游等）与空间顺路优化：${beforeKm} km → ${afterKm} km。`
-    }
+    segs[bestSeg].push(f)
   }
 
-  // Case B: Has hard time anchors -> segment between [start, ...hardNodes, end]
-  const segmentCount = hardNodes.length + 1
-  const segments: Waypoint[][] = Array.from({ length: segmentCount }, () => [])
-
-  const boundaryMinutes = hardNodes.map((h) => parseHardMinutes(h.timeConstraint.time))
-
-  // Place soft nodes into the segment matching their target time
-  for (const s of softNodes) {
-    const targetMin = SLOT_ORDER[s.timeConstraint.slot || 'afternoon']
-    let segIdx = boundaryMinutes.findIndex((m) => targetMin < m)
-    if (segIdx === -1) segIdx = segmentCount - 1
-    segments[segIdx].push(s)
+  const out: Waypoint[] = start ? [start] : []
+  for (let i = 0; i < segs.length; i++) {
+    out.push(...solveTsp(segs[i], i === 0 ? start : hard[i - 1], i < hard.length ? hard[i] : end))
+    if (i < hard.length) out.push(hard[i])
   }
-
-  // Place free nodes into the segment that adds minimum detour distance
-  const anchors: (Waypoint | undefined)[] = [startNode, ...hardNodes, endNode]
-  for (const f of freeNodes) {
-    let bestSeg = 0
-    let bestDetour = Infinity
-    for (let i = 0; i < segmentCount; i++) {
-      const left = anchors[i]
-      const right = anchors[i + 1]
-      let detour = 0
-      if (left && right) {
-        detour = haversineKm(left, f) + haversineKm(f, right) - haversineKm(left, right)
-      } else if (left) {
-        detour = haversineKm(left, f)
-      } else if (right) {
-        detour = haversineKm(f, right)
-      }
-      if (detour < bestDetour) {
-        bestDetour = detour
-        bestSeg = i
-      }
-    }
-    segments[bestSeg].push(f)
-  }
-
-  const finalRoute: Waypoint[] = []
-  if (startNode) finalRoute.push(startNode)
-
-  for (let i = 0; i < segmentCount; i++) {
-    const leftAnchor = i === 0 ? startNode : hardNodes[i - 1]
-    const rightAnchor = i < hardNodes.length ? hardNodes[i] : endNode
-    const solved = solveSegmentTsp(segments[i], leftAnchor, rightAnchor)
-    finalRoute.push(...solved)
-    if (i < hardNodes.length) {
-      finalRoute.push(hardNodes[i])
-    }
-  }
-
-  if (endNode) finalRoute.push(endNode)
-
-  const afterKm = totalRouteDistanceKm(finalRoute)
-  return {
-    optimized: finalRoute,
-    beforeKm,
-    afterKm,
-    summary: `已锁定 ${hardNodes.length} 个硬时间锚点并完成分段 TSP 排线：${beforeKm} km → ${afterKm} km。`
-  }
+  if (end) out.push(end)
+  const afterKm = totalRouteDistanceKm(out)
+  return { optimized: out, beforeKm, afterKm, summary: `已锁定 ${hard.length} 个硬时间锚点并完成分段 TSP 排线：${beforeKm} km → ${afterKm} km。` }
 }

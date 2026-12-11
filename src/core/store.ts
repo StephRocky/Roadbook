@@ -2,47 +2,45 @@ import { computed, reactive, watch } from 'vue'
 import { createDemoTrip } from './demoData'
 import { exportTripToMarkdown, parseMarkdownToTrip } from './markdownParser'
 import { optimizeDayWaypoints, totalRouteDistanceKm } from './routeOptimizer'
-import { runDeepSeekCopilot } from './services/deepseek'
-import { searchAmapPoi } from './services/amap'
-import type {
-  ActiveAppMode,
-  AppSettings,
-  ChatMessage,
-  GtaIconKey,
-  Trip,
-  Waypoint
-} from './types'
+import { resetAmapLoader, searchAmapPoi } from './services/amap'
+import type { ActiveAppMode, AppSettings, ChatMessage, GtaIconKey, Trip, Waypoint } from './types'
 
-const STORAGE_TRIP_KEY = 'waypoint_gta_trip_v1'
-const STORAGE_SETTINGS_KEY = 'waypoint_gta_settings_v1'
+const K_TRIP = 'waypoint_gta_trip_v3'
+const K_SET = 'waypoint_gta_settings_v1'
+const K_SEC = 'waypoint_gta_secrets_v1'
 
 function loadTrip(): Trip {
-  try {
-    const raw = localStorage.getItem(STORAGE_TRIP_KEY)
-    if (raw) return JSON.parse(raw) as Trip
-  } catch {
-    // ignore corrupted storage
-  }
+  try { const raw = localStorage.getItem(K_TRIP); if (raw) return JSON.parse(raw) } catch { /* ignore */ }
   return createDemoTrip()
 }
 
 function loadSettings(): AppSettings {
-  const defaults: AppSettings = {
-    deepseekApiKey: '',
-    deepseekBaseUrl: 'https://api.deepseek.com',
-    deepseekModel: 'deepseek-chat',
-    amapKey: '',
-    amapSecurityCode: '',
-    mapTheme: 'dark',
-    mapMode: 'tactical'
+  const def: AppSettings = {
+    deepseekApiKey: '', deepseekBaseUrl: 'https://api.deepseek.com', deepseekModel: 'deepseek-chat',
+    amapKey: '', amapSecurityCode: '', keyStorageMode: 'local', mapTheme: 'dark', mapMode: 'tactical'
   }
   try {
-    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY)
-    if (raw) return { ...defaults, ...JSON.parse(raw) }
-  } catch {
-    // ignore
-  }
-  return defaults
+    const prefs = JSON.parse(localStorage.getItem(K_SET) || '{}')
+    const mode: 'local' | 'session' = prefs.keyStorageMode === 'session' ? 'session' : 'local'
+    const sec = JSON.parse((mode === 'session' ? sessionStorage : localStorage).getItem(K_SEC) || '{}')
+    return {
+      ...def, ...prefs, keyStorageMode: mode,
+      deepseekApiKey: sec.deepseekApiKey ?? prefs.deepseekApiKey ?? '',
+      amapKey: sec.amapKey ?? prefs.amapKey ?? '',
+      amapSecurityCode: sec.amapSecurityCode ?? prefs.amapSecurityCode ?? ''
+    }
+  } catch { return def }
+}
+
+function persistSettings(v: AppSettings) {
+  try {
+    const { deepseekApiKey, amapKey, amapSecurityCode, ...pub } = v
+    localStorage.setItem(K_SET, JSON.stringify(pub))
+    const payload = JSON.stringify({ deepseekApiKey, amapKey, amapSecurityCode })
+    const [keep, drop] = v.keyStorageMode === 'session' ? [sessionStorage, localStorage] : [localStorage, sessionStorage]
+    keep.setItem(K_SEC, payload)
+    drop.removeItem(K_SEC)
+  } catch { /* ignore */ }
 }
 
 const state = reactive({
@@ -52,112 +50,64 @@ const state = reactive({
   selectedWaypointId: '' as string | null,
   viewMode: 'auto' as ActiveAppMode,
   replayTick: 0,
-  toast: '' as string,
+  toast: '',
   aiLoading: false,
-  chatMessages: [
-    {
-      id: 'welcome_1',
-      role: 'assistant',
-      content: '雷达已上线。把你的零散攻略直接发给我，或告诉我“下午3点要看演出 / 晚上想看夜景”，我会结合高德坐标和时空平衡算法为你排好最优路线。',
-      timestamp: '09:00'
-    }
-  ] as ChatMessage[]
+  chatMessages: [{
+    id: 'welcome_1', role: 'assistant', timestamp: '09:00',
+    content: '雷达已上线。把你的零散攻略直接发给我，或告诉我“下午3点要看演出 / 晚上想看夜景”，我会结合高德坐标和时空平衡算法为你排好最优路线。'
+  }] as ChatMessage[]
 })
 
-if (!state.activeDayId && state.trip.days.length > 0) {
-  state.activeDayId = state.trip.days[0].id
-}
+if (!state.activeDayId && state.trip.days.length) state.activeDayId = state.trip.days[0].id
 
-watch(
-  () => state.trip,
-  (val) => {
-    try {
-      localStorage.setItem(STORAGE_TRIP_KEY, JSON.stringify(val))
-    } catch {
-      // storage full
-    }
-  },
-  { deep: true }
-)
-
-watch(
-  () => state.settings,
-  (val) => {
-    try {
-      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(val))
-    } catch {
-      // ignore
-    }
-    document.documentElement.setAttribute('data-theme', val.mapTheme)
-  },
-  { deep: true, immediate: true }
-)
+watch(() => state.trip, (v) => { try { localStorage.setItem(K_TRIP, JSON.stringify(v)) } catch { /* ignore */ } }, { deep: true })
+watch(() => state.settings, (v) => { persistSettings(v); document.documentElement.setAttribute('data-theme', v.mapTheme) }, { deep: true, immediate: true })
 
 let toastTimer: number | undefined
 function showToast(msg: string) {
   state.toast = msg
-  if (toastTimer) window.clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => {
-    state.toast = ''
-  }, 2800)
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { state.toast = '' }, 2800)
 }
 
-function nowHHMM(): string {
-  const d = new Date()
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
+const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 
 export function useTripStore() {
-  const activeDay = computed(() => {
-    return state.trip.days.find((d) => d.id === state.activeDayId) || state.trip.days[0]
-  })
-
-  const activeDayDistanceKm = computed(() => {
-    return activeDay.value ? totalRouteDistanceKm(activeDay.value.waypoints) : 0
-  })
-
-  const checkedCount = computed(() => {
-    return activeDay.value ? activeDay.value.waypoints.filter((w) => w.checkedIn).length : 0
-  })
-
-  const totalCount = computed(() => {
-    return activeDay.value ? activeDay.value.waypoints.length : 0
-  })
-
+  const activeDay = computed(() => state.trip.days.find((d) => d.id === state.activeDayId) || state.trip.days[0])
+  const activeDayDistanceKm = computed(() => (activeDay.value ? totalRouteDistanceKm(activeDay.value.waypoints) : 0))
+  const checkedCount = computed(() => activeDay.value?.waypoints.filter((w) => w.checkedIn).length ?? 0)
+  const totalCount = computed(() => activeDay.value?.waypoints.length ?? 0)
   const lastCheckedIndex = computed(() => {
-    if (!activeDay.value) return -1
     let idx = -1
-    activeDay.value.waypoints.forEach((w, i) => {
-      if (w.checkedIn) idx = i
-    })
+    activeDay.value?.waypoints.forEach((w, i) => { if (w.checkedIn) idx = i })
     return idx
   })
 
-  function setActiveDay(dayId: string) {
-    state.activeDayId = dayId
-    state.selectedWaypointId = null
-  }
-
-  function toggleTheme() {
-    state.settings.mapTheme = state.settings.mapTheme === 'dark' ? 'light' : 'dark'
-  }
+  const setActiveDay = (id: string) => { state.activeDayId = id; state.selectedWaypointId = null }
+  const toggleTheme = () => { state.settings.mapTheme = state.settings.mapTheme === 'dark' ? 'light' : 'dark' }
 
   function toggleMapMode() {
     if (state.settings.mapMode === 'tactical') {
-      if (!state.settings.amapKey) {
-        showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图')
-        return
-      }
+      if (!state.settings.amapKey.trim()) return showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图')
       state.settings.mapMode = 'amap'
-    } else {
-      state.settings.mapMode = 'tactical'
-    }
+    } else state.settings.mapMode = 'tactical'
   }
 
-  function toggleCheckIn(waypointId: string) {
-    const day = activeDay.value
-    if (!day) return
-    const wp = day.waypoints.find((w) => w.id === waypointId)
+  function toggleKeyStorageMode() {
+    state.settings.keyStorageMode = state.settings.keyStorageMode === 'local' ? 'session' : 'local'
+    showToast(state.settings.keyStorageMode === 'session' ? '已切换为「仅本次会话」：关闭标签页后自动清除密钥' : '已切换为「本地持久」：下次打开免重复填写')
+  }
+
+  function clearSensitiveKeys() {
+    state.settings.deepseekApiKey = state.settings.amapKey = state.settings.amapSecurityCode = ''
+    state.settings.mapMode = 'tactical'
+    resetAmapLoader()
+    try { localStorage.removeItem(K_SEC); sessionStorage.removeItem(K_SEC) } catch { /* ignore */ }
+    showToast('已清空所有本地保存的密钥并切回离线底图')
+  }
+
+  function toggleCheckIn(id: string) {
+    const wp = activeDay.value?.waypoints.find((w) => w.id === id)
     if (!wp) return
     wp.checkedIn = !wp.checkedIn
     wp.checkedInAt = wp.checkedIn ? nowHHMM() : undefined
@@ -165,74 +115,38 @@ export function useTripStore() {
     showToast(wp.checkedIn ? `✓ 已打卡「${wp.name}」 (${wp.checkedInAt})` : `已取消「${wp.name}」打卡`)
   }
 
-  function setStartWaypoint(waypointId: string) {
-    const day = activeDay.value
-    if (!day) return
-    day.waypoints.forEach((w) => {
-      if (w.id === waypointId) {
-        w.isStart = !w.isStart
-        if (w.isStart) w.isEnd = false
-      } else {
-        w.isStart = false
-      }
+  function setAnchor(id: string, role: 'isStart' | 'isEnd') {
+    const other = role === 'isStart' ? 'isEnd' : 'isStart'
+    activeDay.value?.waypoints.forEach((w) => {
+      if (w.id === id) { w[role] = !w[role]; if (w[role]) w[other] = false }
+      else w[role] = false
     })
-    showToast('已更新当日出发起点')
+    showToast(role === 'isStart' ? '已更新当日出发起点' : '已更新当日抵达终点')
   }
 
-  function setEndWaypoint(waypointId: string) {
-    const day = activeDay.value
-    if (!day) return
-    day.waypoints.forEach((w) => {
-      if (w.id === waypointId) {
-        w.isEnd = !w.isEnd
-        if (w.isEnd) w.isStart = false
-      } else {
-        w.isEnd = false
-      }
-    })
-    showToast('已更新当日抵达终点')
+  const setStartWaypoint = (id: string) => setAnchor(id, 'isStart')
+  const setEndWaypoint = (id: string) => setAnchor(id, 'isEnd')
+
+  function updateWaypointIcon(id: string, key: GtaIconKey) {
+    const wp = activeDay.value?.waypoints.find((w) => w.id === id)
+    if (wp) { wp.iconKey = key; showToast(`已切换「${wp.name}」图标`) }
   }
 
-  function updateWaypointIcon(waypointId: string, iconKey: GtaIconKey) {
-    const day = activeDay.value
-    if (!day) return
-    const wp = day.waypoints.find((w) => w.id === waypointId)
-    if (wp) {
-      wp.iconKey = iconKey
-      showToast(`已切换「${wp.name}」图标`)
-    }
-  }
-
-  function removeWaypoint(waypointId: string) {
-    const day = activeDay.value
-    if (!day) return
-    day.waypoints = day.waypoints.filter((w) => w.id !== waypointId)
-    if (state.selectedWaypointId === waypointId) state.selectedWaypointId = null
+  function removeWaypoint(id: string) {
+    if (!activeDay.value) return
+    activeDay.value.waypoints = activeDay.value.waypoints.filter((w) => w.id !== id)
+    if (state.selectedWaypointId === id) state.selectedWaypointId = null
   }
 
   async function addWaypoint(partial: Omit<Waypoint, 'id'>, autoGeocode = false) {
     const day = activeDay.value
     if (!day) return
-    let lng = partial.lng
-    let lat = partial.lat
-    let address = partial.address || ''
-
+    let { lng, lat, address = '' } = partial
     if (autoGeocode && state.settings.amapKey) {
       const poi = await searchAmapPoi(partial.name, state.trip.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
-      if (poi) {
-        lng = poi.lng
-        lat = poi.lat
-        address = poi.address
-      }
+      if (poi) { lng = poi.lng; lat = poi.lat; address = poi.address }
     }
-
-    const wp: Waypoint = {
-      ...partial,
-      id: `wp_${Math.random().toString(36).slice(2, 9)}`,
-      lng,
-      lat,
-      address
-    }
+    const wp: Waypoint = { ...partial, id: `wp_${Math.random().toString(36).slice(2, 9)}`, lng, lat, address }
     day.waypoints.push(wp)
     state.selectedWaypointId = wp.id
     showToast(`坐标点「${wp.name}」已点亮`)
@@ -248,17 +162,11 @@ export function useTripStore() {
     return res.summary
   }
 
-  function triggerReplay() {
-    state.replayTick++
-    showToast('正在重播坐标点亮动画')
-  }
+  const triggerReplay = () => { state.replayTick++; showToast('正在重播坐标点亮动画') }
 
   function importMarkdown(md: string) {
     const parsed = parseMarkdownToTrip(md, state.trip.city)
-    if (parsed.days.length === 0) {
-      showToast('未能解析出有效日程，请检查 Markdown 格式')
-      return
-    }
+    if (!parsed.days.length) return showToast('未能解析出有效日程，请检查 Markdown 格式')
     state.trip = parsed
     state.activeDayId = parsed.days[0].id
     state.selectedWaypointId = null
@@ -266,85 +174,45 @@ export function useTripStore() {
     showToast(`已导入「${parsed.title}」(${parsed.days.length} 天)`)
   }
 
-  function exportMarkdown(): string {
-    return exportTripToMarkdown(state.trip)
-  }
+  const exportMarkdown = () => exportTripToMarkdown(state.trip)
 
   function resetDemoTrip() {
     state.trip = createDemoTrip()
     state.activeDayId = state.trip.days[0].id
     state.selectedWaypointId = null
     state.replayTick++
-    showToast('已重置为成都 48H 示例行程')
+    showToast('已重置为洛圣都 48H 示例行程')
   }
 
   async function sendAiPrompt(text: string) {
-    const trimmed = text.trim()
-    if (!trimmed || state.aiLoading || !activeDay.value) return
-
-    state.chatMessages.push({
-      id: `msg_${Date.now()}`,
-      role: 'user',
-      content: trimmed,
-      timestamp: nowHHMM()
-    })
-
+    const q = text.trim()
+    if (!q || state.aiLoading || !activeDay.value) return
+    state.chatMessages.push({ id: `m${Date.now()}`, role: 'user', content: q, timestamp: nowHHMM() })
     state.aiLoading = true
     try {
-      const history = state.chatMessages.slice(0, -1).map((m) => ({
-        role: m.role,
-        content: m.content
-      }))
-      const result = await runDeepSeekCopilot(trimmed, history, {
-        city: state.trip.city,
-        currentDay: activeDay.value,
-        settings: state.settings,
-        onAddOrUpdateWaypoint: (wp) => {
-          addWaypoint(wp, false)
-        },
-        onOptimizeCurrentDay: () => optimizeCurrentDay()
-      })
-      state.chatMessages.push({
-        id: `msg_${Date.now() + 1}`,
-        role: 'assistant',
-        content: result.reply,
-        timestamp: nowHHMM(),
-        toolLogs: result.toolLogs
-      })
+      const { runDeepSeekCopilot } = await import('./services/deepseek')
+      const res = await runDeepSeekCopilot(
+        q,
+        state.chatMessages.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
+        {
+          city: state.trip.city, currentDay: activeDay.value, settings: state.settings,
+          onAddOrUpdateWaypoint: (wp) => addWaypoint(wp, false),
+          onOptimizeCurrentDay: optimizeCurrentDay
+        }
+      )
+      state.chatMessages.push({ id: `m${Date.now() + 1}`, role: 'assistant', content: res.reply, timestamp: nowHHMM(), toolLogs: res.toolLogs })
     } catch (err: any) {
-      state.chatMessages.push({
-        id: `msg_${Date.now() + 1}`,
-        role: 'assistant',
-        content: `调度异常：${err?.message || '请检查 DeepSeek API Key 与网络连通性'}`,
-        timestamp: nowHHMM()
-      })
+      state.chatMessages.push({ id: `m${Date.now() + 1}`, role: 'assistant', content: `调度异常：${err?.message || '请检查 DeepSeek API Key 与网络连通性'}`, timestamp: nowHHMM() })
     } finally {
       state.aiLoading = false
     }
   }
 
   return {
-    state,
-    activeDay,
-    activeDayDistanceKm,
-    checkedCount,
-    totalCount,
-    lastCheckedIndex,
-    setActiveDay,
-    toggleTheme,
-    toggleMapMode,
-    toggleCheckIn,
-    setStartWaypoint,
-    setEndWaypoint,
-    updateWaypointIcon,
-    removeWaypoint,
-    addWaypoint,
-    optimizeCurrentDay,
-    triggerReplay,
-    importMarkdown,
-    exportMarkdown,
-    resetDemoTrip,
-    sendAiPrompt,
-    showToast
+    state, activeDay, activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
+    setActiveDay, toggleTheme, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
+    toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
+    addWaypoint, optimizeCurrentDay, triggerReplay, importMarkdown, exportMarkdown,
+    resetDemoTrip, sendAiPrompt, showToast
   }
 }

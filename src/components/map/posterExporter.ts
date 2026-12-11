@@ -1,351 +1,149 @@
 import { buildStandaloneSvgString, GTA_ICONS } from '@/assets/gta-icons/icons'
 import { formatTimeConstraintBadge } from '@/core/markdownParser'
 import { totalRouteDistanceKm } from '@/core/routeOptimizer'
-import type { DayPlan, GtaIconKey, Trip, Waypoint } from '@/core/types'
+import type { DayPlan, GtaIconKey, Trip } from '@/core/types'
 
-function loadSvgImage(iconKey: GtaIconKey, checked: boolean): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const svg = buildStandaloneSvgString(iconKey, checked, 64)
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
+const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
+const MONO = '"SF Mono", Menlo, monospace'
+
+const loadSvg = (k: GtaIconKey, ok: boolean) =>
+  new Promise<HTMLImageElement>((res, rej) => {
+    const url = URL.createObjectURL(new Blob([buildStandaloneSvgString(k, ok, 64)], { type: 'image/svg+xml;charset=utf-8' }))
     const img = new Image()
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      resolve(img)
-    }
-    img.onerror = (e) => {
-      URL.revokeObjectURL(url)
-      reject(e)
-    }
+    img.onload = () => { URL.revokeObjectURL(url); res(img) }
+    img.onerror = e => { URL.revokeObjectURL(url); rej(e) }
     img.src = url
   })
+
+function rr(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath()
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r)
+  c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+  c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r)
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath()
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.lineTo(x + w - r, y)
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r)
-  ctx.lineTo(x + w, y + h - r)
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-  ctx.lineTo(x + r, y + h)
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r)
-  ctx.lineTo(x, y + r)
-  ctx.quadraticCurveTo(x, y, x + r, y)
-  ctx.closePath()
-}
-
-function drawTacticalGridBackground(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  dark: boolean
-) {
-  const grad = ctx.createLinearGradient(0, 0, W, H)
-  if (dark) {
-    grad.addColorStop(0, '#0D1117')
-    grad.addColorStop(0.5, '#121824')
-    grad.addColorStop(1, '#090C11')
-  } else {
-    grad.addColorStop(0, '#EEF2F6')
-    grad.addColorStop(0.5, '#E4EBF2')
-    grad.addColorStop(1, '#DCE5EE')
-  }
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, W, H)
-
-  // Tactical radar grid
-  ctx.strokeStyle = dark ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.055)'
-  ctx.lineWidth = 1.5
-  const step = 64
-  for (let x = 0; x <= W; x += step) {
-    ctx.beginPath()
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, H)
-    ctx.stroke()
-  }
-  for (let y = 0; y <= H; y += step) {
-    ctx.beginPath()
-    ctx.moveTo(0, y)
-    ctx.lineTo(W, y)
-    ctx.stroke()
-  }
-
-  // Stylized road arteries
-  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.08)'
-  ctx.lineWidth = 10
-  ctx.beginPath()
-  ctx.moveTo(-40, H * 0.22)
-  ctx.bezierCurveTo(W * 0.35, H * 0.16, W * 0.65, H * 0.34, W + 40, H * 0.28)
-  ctx.moveTo(-40, H * 0.72)
-  ctx.bezierCurveTo(W * 0.4, H * 0.62, W * 0.7, H * 0.82, W + 40, H * 0.76)
-  ctx.stroke()
-}
-
-export async function generateMissionPosterDataUrl(options: {
-  trip: Trip
-  mode: 'single' | 'all'
-  activeDay: DayPlan
-  theme: 'dark' | 'light'
+export async function generateMissionPosterDataUrl(opt: {
+  trip: Trip; mode: 'single' | 'all'; activeDay: DayPlan; theme: 'dark' | 'light'
 }): Promise<string> {
-  const { trip, mode, activeDay, theme } = options
+  const { trip, mode, activeDay, theme } = opt
   const dark = theme === 'dark'
-  const daysToRender = mode === 'single' ? [activeDay] : trip.days
-  const totalPoints = daysToRender.reduce((acc, d) => acc + d.waypoints.length, 0)
+  const days = mode === 'single' ? [activeDay] : trip.days
+  const pts = days.reduce((s, d) => s + d.waypoints.length, 0)
+  const W = 1080, headH = 260, dayH = 96, rowH = 158
+  const H = Math.max(mode === 'single' ? 1620 : 1800, headH + 150 + days.length * dayH + Math.max(pts, 3) * rowH + 80)
 
-  const W = 1080
-  const headerH = 260
-  const footerH = 150
-  const dayHeaderH = 96
-  const rowH = 158
-  const computedH =
-    headerH +
-    footerH +
-    daysToRender.length * dayHeaderH +
-    Math.max(totalPoints, 3) * rowH +
-    80
-  const H = mode === 'single' ? Math.max(1620, computedH) : Math.max(1800, computedH)
+  const cv = document.createElement('canvas')
+  cv.width = W; cv.height = H
+  const c = cv.getContext('2d')!
 
-  const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = H
-  const ctx = canvas.getContext('2d')!
+  const g = c.createLinearGradient(0, 0, W, H)
+  const stops = dark ? ['#0D1117', '#121824', '#090C11'] : ['#EEF2F6', '#E4EBF2', '#DCE5EE']
+  stops.forEach((col, i) => g.addColorStop(i * 0.5, col))
+  c.fillStyle = g; c.fillRect(0, 0, W, H)
 
-  drawTacticalGridBackground(ctx, W, H, dark)
+  c.strokeStyle = dark ? 'rgba(255,255,255,.045)' : 'rgba(15,23,42,.055)'; c.lineWidth = 1.5
+  c.beginPath()
+  for (let x = 0; x <= W; x += 64) { c.moveTo(x, 0); c.lineTo(x, H) }
+  for (let y = 0; y <= H; y += 64) { c.moveTo(0, y); c.lineTo(W, y) }
+  c.stroke()
 
-  const textPrimary = dark ? '#F8FAFC' : '#0F172A'
-  const textSecondary = dark ? 'rgba(248,250,252,0.62)' : 'rgba(15,23,42,0.62)'
-  const glassFill = dark ? 'rgba(22, 27, 36, 0.76)' : 'rgba(255, 255, 255, 0.78)'
-  const glassStroke = dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.12)'
+  c.strokeStyle = dark ? 'rgba(148,163,184,.08)' : 'rgba(15,23,42,.08)'; c.lineWidth = 10
+  c.beginPath()
+  c.moveTo(-40, H * 0.22); c.bezierCurveTo(W * 0.35, H * 0.16, W * 0.65, H * 0.34, W + 40, H * 0.28)
+  c.moveTo(-40, H * 0.72); c.bezierCurveTo(W * 0.4, H * 0.62, W * 0.7, H * 0.82, W + 40, H * 0.76)
+  c.stroke()
 
-  // Top Header Glass Card
-  drawRoundedRect(ctx, 56, 52, W - 112, 180, 32)
-  ctx.fillStyle = glassFill
-  ctx.fill()
-  ctx.strokeStyle = glassStroke
-  ctx.lineWidth = 2
-  ctx.stroke()
+  const fg = dark ? '#F8FAFC' : '#0F172A'
+  const fg2 = dark ? 'rgba(248,250,252,.62)' : 'rgba(15,23,42,.62)'
+  const glass = dark ? 'rgba(22,27,36,.76)' : 'rgba(255,255,255,.78)'
+  const stroke = dark ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.12)'
 
-  ctx.fillStyle = '#A855F7'
-  ctx.font = '800 22px -apple-system, BlinkMacSystemFont, sans-serif'
-  ctx.fillText(`WAYPOINT // MISSION ROUTE MAP · ${trip.city.toUpperCase()}`, 96, 108)
+  rr(c, 56, 52, W - 112, 180, 32)
+  c.fillStyle = glass; c.fill(); c.strokeStyle = stroke; c.lineWidth = 2; c.stroke()
 
-  ctx.fillStyle = textPrimary
-  ctx.font = '800 44px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-  const headline = mode === 'single' ? `DAY ${activeDay.dayIndex} · ${activeDay.title}` : trip.title
-  ctx.fillText(headline, 96, 166)
+  c.fillStyle = '#A855F7'; c.font = `800 22px ${SANS}`
+  c.fillText(`WAYPOINT // MISSION ROUTE MAP · ${trip.city.toUpperCase()}`, 96, 108)
+  c.fillStyle = fg; c.font = `800 44px ${SANS}`
+  c.fillText(mode === 'single' ? `DAY ${activeDay.dayIndex} · ${activeDay.title}` : trip.title, 96, 166)
 
-  const totalKm = daysToRender
-    .reduce((sum, d) => sum + totalRouteDistanceKm(d.waypoints), 0)
-    .toFixed(1)
-  const doneCount = daysToRender.reduce(
-    (sum, d) => sum + d.waypoints.filter((w) => w.checkedIn).length,
-    0
+  const totalKm = days.reduce((s, d) => s + totalRouteDistanceKm(d.waypoints), 0).toFixed(1)
+  const done = days.reduce((s, d) => s + d.waypoints.filter(w => w.checkedIn).length, 0)
+  const dateLbl = mode === 'single' ? activeDay.date : `${trip.days[0]?.date || ''} ~ ${trip.days[trip.days.length - 1]?.date || ''}`
+  c.fillStyle = fg2; c.font = `600 24px ${MONO}`
+  c.fillText(`${dateLbl}   |   ${pts} WAYPOINTS   |   ${totalKm} KM   |   CHECKED ${done}/${pts}`, 96, 208)
+
+  const imgs = new Map<string, HTMLImageElement>()
+  await Promise.all(
+    days.flatMap(d => d.waypoints).map(async wp => {
+      const k = `${wp.iconKey}_${+wp.checkedIn}`
+      if (!imgs.has(k)) { try { imgs.set(k, await loadSvg(wp.iconKey, wp.checkedIn)) } catch {} }
+    })
   )
 
-  ctx.fillStyle = textSecondary
-  ctx.font = '600 24px "SF Mono", Menlo, monospace'
-  const dateLabel =
-    mode === 'single'
-      ? activeDay.date
-      : `${trip.days[0]?.date || ''} ~ ${trip.days[trip.days.length - 1]?.date || ''}`
-  ctx.fillText(
-    `${dateLabel}   |   ${totalPoints} WAYPOINTS   |   ${totalKm} KM   |   CHECKED ${doneCount}/${totalPoints}`,
-    96,
-    208
-  )
+  let y = headH + 24
+  for (const day of days) {
+    rr(c, 56, y, W - 112, 64, 20)
+    c.fillStyle = dark ? 'rgba(168,85,247,.16)' : 'rgba(168,85,247,.12)'; c.fill()
+    c.strokeStyle = 'rgba(168,85,247,.45)'; c.lineWidth = 2; c.stroke()
+    c.fillStyle = dark ? '#E9D5FF' : '#6B21A8'; c.font = `800 26px ${MONO}`
+    c.fillText(`DAY 0${day.dayIndex} // ${day.date} · ${day.title}`, 88, y + 41)
+    c.textAlign = 'right'; c.fillText(`${totalRouteDistanceKm(day.waypoints)} KM`, W - 88, y + 41); c.textAlign = 'left'
+    y += dayH
 
-  // Preload all needed SVG images
-  const uniqueKeys = new Map<string, HTMLImageElement>()
-  for (const d of daysToRender) {
-    for (const wp of d.waypoints) {
-      const cacheKey = `${wp.iconKey}_${wp.checkedIn ? 1 : 0}`
-      if (!uniqueKeys.has(cacheKey)) {
-        try {
-          const img = await loadSvgImage(wp.iconKey, wp.checkedIn)
-          uniqueKeys.set(cacheKey, img)
-        } catch {
-          // ignore
+    const cs = day.waypoints.map((wp, i) => ({ x: i % 2 ? 320 : 220, y: y + i * rowH + 62, wp }))
+    if (cs.length > 1) {
+      c.save(); c.lineCap = c.lineJoin = 'round'
+      c.beginPath(); c.moveTo(cs[0].x, cs[0].y)
+      for (let i = 0; i < cs.length - 1; i++) {
+        const a = cs[i], b = cs[i + 1], my = (a.y + b.y) / 2
+        c.bezierCurveTo(a.x, my, b.x, my, b.x, b.y)
+      }
+      c.strokeStyle = '#0A0C0F'; c.lineWidth = 18; c.stroke()
+      c.strokeStyle = '#A855F7'; c.lineWidth = 10; c.stroke()
+      for (let i = 0; i < cs.length - 1; i++) {
+        if (cs[i].wp.checkedIn && cs[i + 1].wp.checkedIn) {
+          const a = cs[i], b = cs[i + 1], my = (a.y + b.y) / 2
+          c.beginPath(); c.moveTo(a.x, a.y); c.bezierCurveTo(a.x, my, b.x, my, b.x, b.y)
+          c.strokeStyle = '#34D399'; c.lineWidth = 10; c.stroke()
         }
       }
+      c.restore()
     }
-  }
 
-  let cursorY = headerH + 24
+    cs.forEach(({ x, y: py, wp }, i) => {
+      c.save()
+      c.beginPath(); c.arc(x, py, 42, 0, Math.PI * 2)
+      c.fillStyle = wp.checkedIn ? (dark ? 'rgba(16,185,129,.22)' : 'rgba(16,185,129,.16)') : (dark ? 'rgba(15,23,42,.85)' : 'rgba(255,255,255,.92)')
+      c.fill(); c.lineWidth = 4; c.strokeStyle = wp.checkedIn ? '#34D399' : '#0A0C0F'; c.stroke()
+      const im = imgs.get(`${wp.iconKey}_${+wp.checkedIn}`)
+      if (im) c.drawImage(im, x - 28, py - 28, 56, 56)
+      c.beginPath(); c.arc(x - 32, py - 30, 16, 0, Math.PI * 2); c.fillStyle = '#0A0C0F'; c.fill()
+      c.fillStyle = '#FFF'; c.font = `800 18px ${MONO}`; c.textAlign = 'center'
+      c.fillText(String(i + 1), x - 32, py - 24)
+      c.restore()
 
-  for (const day of daysToRender) {
-    // Day Section Divider Pill
-    drawRoundedRect(ctx, 56, cursorY, W - 112, 64, 20)
-    ctx.fillStyle = dark ? 'rgba(168,85,247,0.16)' : 'rgba(168,85,247,0.12)'
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(168,85,247,0.45)'
-    ctx.lineWidth = 2
-    ctx.stroke()
+      const cx = 408, cw = W - cx - 56, cy = py - 54
+      rr(c, cx, cy, cw, 112, 24)
+      c.fillStyle = glass; c.fill(); c.strokeStyle = wp.checkedIn ? 'rgba(52,211,153,.55)' : stroke; c.lineWidth = 2; c.stroke()
+      c.fillStyle = fg; c.font = `700 30px ${SANS}`; c.fillText(wp.name, cx + 26, cy + 44)
 
-    ctx.fillStyle = dark ? '#E9D5FF' : '#6B21A8'
-    ctx.font = '800 26px "SF Mono", Menlo, sans-serif'
-    ctx.fillText(`DAY 0${day.dayIndex} // ${day.date} · ${day.title}`, 88, cursorY + 41)
+      const meta = [(GTA_ICONS[wp.iconKey] || GTA_ICONS.custom).name, wp.isStart ? '起点' : wp.isEnd ? '终点' : '', formatTimeConstraintBadge(wp.timeConstraint), wp.note].filter(Boolean).join('  ·  ')
+      c.fillStyle = fg2; c.font = `500 21px ${SANS}`
+      c.fillText(meta.length > 34 ? `${meta.slice(0, 33)}…` : meta, cx + 26, cy + 84)
 
-    const dayKm = totalRouteDistanceKm(day.waypoints)
-    ctx.textAlign = 'right'
-    ctx.fillText(`${dayKm} KM`, W - 88, cursorY + 41)
-    ctx.textAlign = 'left'
-
-    cursorY += dayHeaderH
-
-    // Compute stylized meandering X positions (amusement / tactical S-curve!)
-    const coords: { x: number; y: number; wp: Waypoint }[] = day.waypoints.map((wp, idx) => {
-      const wave = idx % 2 === 0 ? 220 : 320
-      return {
-        x: wave,
-        y: cursorY + idx * rowH + 62,
-        wp
+      if (wp.checkedIn) {
+        const sw = 148
+        rr(c, cx + cw - sw - 20, cy + 18, sw, 38, 19)
+        c.fillStyle = 'rgba(16,185,129,.22)'; c.fill(); c.strokeStyle = '#34D399'; c.lineWidth = 2; c.stroke()
+        c.fillStyle = dark ? '#6EE7B7' : '#047857'; c.font = `700 18px ${MONO}`; c.textAlign = 'center'
+        c.fillText(`✓ ${wp.checkedInAt || 'DONE'}`, cx + cw - sw / 2 - 20, cy + 43); c.textAlign = 'left'
       }
     })
-
-    // Draw GTA GPS purple winding curve connecting waypoints
-    if (coords.length > 1) {
-      ctx.save()
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-
-      // Outer dark casing
-      ctx.beginPath()
-      ctx.moveTo(coords[0].x, coords[0].y)
-      for (let i = 0; i < coords.length - 1; i++) {
-        const curr = coords[i]
-        const next = coords[i + 1]
-        const midY = (curr.y + next.y) / 2
-        ctx.bezierCurveTo(curr.x, midY, next.x, midY, next.x, next.y)
-      }
-      ctx.strokeStyle = '#0A0C0F'
-      ctx.lineWidth = 18
-      ctx.stroke()
-
-      // Main GTA GPS purple line
-      ctx.strokeStyle = '#A855F7'
-      ctx.lineWidth = 10
-      ctx.stroke()
-
-      // Highlight completed segments in emerald
-      for (let i = 0; i < coords.length - 1; i++) {
-        if (coords[i].wp.checkedIn && coords[i + 1].wp.checkedIn) {
-          const curr = coords[i]
-          const next = coords[i + 1]
-          const midY = (curr.y + next.y) / 2
-          ctx.beginPath()
-          ctx.moveTo(curr.x, curr.y)
-          ctx.bezierCurveTo(curr.x, midY, next.x, midY, next.x, next.y)
-          ctx.strokeStyle = '#34D399'
-          ctx.lineWidth = 10
-          ctx.stroke()
-        }
-      }
-      ctx.restore()
-    }
-
-    // Draw each waypoint blip + Liquid Glass info card
-    for (let i = 0; i < coords.length; i++) {
-      const { x, y, wp } = coords[i]
-      const spec = GTA_ICONS[wp.iconKey] || GTA_ICONS.custom
-
-      // Blip pedestal
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(x, y, 42, 0, Math.PI * 2)
-      ctx.fillStyle = wp.checkedIn
-        ? dark
-          ? 'rgba(16, 185, 129, 0.22)'
-          : 'rgba(16, 185, 129, 0.16)'
-        : dark
-        ? 'rgba(15, 23, 42, 0.85)'
-        : 'rgba(255, 255, 255, 0.92)'
-      ctx.fill()
-      ctx.lineWidth = 4
-      ctx.strokeStyle = wp.checkedIn ? '#34D399' : '#0A0C0F'
-      ctx.stroke()
-
-      const img = uniqueKeys.get(`${wp.iconKey}_${wp.checkedIn ? 1 : 0}`)
-      if (img) {
-        ctx.drawImage(img, x - 28, y - 28, 56, 56)
-      }
-      ctx.restore()
-
-      // Sequence number tag
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(x - 32, y - 30, 16, 0, Math.PI * 2)
-      ctx.fillStyle = '#0A0C0F'
-      ctx.fill()
-      ctx.fillStyle = '#FFFFFF'
-      ctx.font = '800 18px "SF Mono", Menlo, monospace'
-      ctx.textAlign = 'center'
-      ctx.fillText(String(i + 1), x - 32, y - 24)
-      ctx.restore()
-
-      // Info Card on right side
-      const cardX = 408
-      const cardW = W - cardX - 56
-      const cardY = y - 54
-      const cardH = 112
-
-      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24)
-      ctx.fillStyle = glassFill
-      ctx.fill()
-      ctx.strokeStyle = wp.checkedIn ? 'rgba(52, 211, 153, 0.55)' : glassStroke
-      ctx.lineWidth = 2
-      ctx.stroke()
-
-      // Waypoint name
-      ctx.fillStyle = textPrimary
-      ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-      ctx.fillText(wp.name, cardX + 26, cardY + 44)
-
-      // Metadata tags row
-      const badge = formatTimeConstraintBadge(wp.timeConstraint)
-      const role = wp.isStart ? '起点' : wp.isEnd ? '终点' : ''
-      const metaParts = [spec.name, role, badge, wp.note].filter(Boolean)
-      ctx.fillStyle = textSecondary
-      ctx.font = '500 21px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-      const metaText = metaParts.join('  ·  ')
-      ctx.fillText(metaText.length > 34 ? `${metaText.slice(0, 33)}…` : metaText, cardX + 26, cardY + 84)
-
-      // Check-in Stamp
-      if (wp.checkedIn) {
-        const stampW = 148
-        drawRoundedRect(ctx, cardX + cardW - stampW - 20, cardY + 18, stampW, 38, 19)
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.22)'
-        ctx.fill()
-        ctx.strokeStyle = '#34D399'
-        ctx.lineWidth = 2
-        ctx.stroke()
-        ctx.fillStyle = dark ? '#6EE7B7' : '#047857'
-        ctx.font = '700 18px "SF Mono", Menlo, monospace'
-        ctx.textAlign = 'center'
-        ctx.fillText(`✓ ${wp.checkedInAt || 'DONE'}`, cardX + cardW - stampW / 2 - 20, cardY + 43)
-        ctx.textAlign = 'left'
-      }
-    }
-
-    cursorY += day.waypoints.length * rowH + 26
+    y += day.waypoints.length * rowH + 26
   }
 
-  // Footer Brand Strip
-  ctx.fillStyle = textSecondary
-  ctx.font = '600 20px "SF Mono", Menlo, monospace'
-  ctx.textAlign = 'center'
-  ctx.fillText(
-    'GENERATED BY WAYPOINT · LIQUID GLASS × GTA TACTICAL ROUTE PLANNER',
-    W / 2,
-    H - 56
-  )
-
-  return canvas.toDataURL('image/png', 1.0)
+  c.fillStyle = fg2; c.font = `600 20px ${MONO}`; c.textAlign = 'center'
+  c.fillText('GENERATED BY WAYPOINT · LIQUID GLASS × GTA TACTICAL ROUTE PLANNER', W / 2, H - 56)
+  return cv.toDataURL('image/png', 1)
 }
