@@ -5,7 +5,7 @@ import { CITY_PRESETS, resolveCityCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { exportTripToMarkdown, parseMarkdownToTrip } from './markdownParser'
 import { optimizeDayWaypoints, totalRouteDistanceKm } from './routeOptimizer'
-import { resetAmapLoader, searchAmapPoi } from './services/amap'
+import { resetAmapLoader, reverseGeocodeCity, searchAmapPoi } from './services/amap'
 import type { ActiveAppMode, AppSettings, ChatMessage, GtaIconKey, Trip, Waypoint } from './types'
 
 const K_TRIP_TACTICAL = 'waypoint_gta_trip_v3'
@@ -35,9 +35,9 @@ function parseStoredTrip(raw: string | null): Trip | null {
 function loadTripForMode(mode: 'tactical' | 'amap'): Trip {
   if (mode === 'amap') {
     const amapTrip = parseStoredTrip(localStorage.getItem(K_TRIP_AMAP))
-    if (amapTrip && validateTripStaticForAmap(amapTrip).ok) return amapTrip
+    if (amapTrip && amapTrip.id !== 'trip_amap_guangzhou_demo_v1' && validateTripStaticForAmap(amapTrip).ok) return amapTrip
     const legacy = parseStoredTrip(localStorage.getItem(K_TRIP_TACTICAL))
-    if (legacy && validateTripStaticForAmap(legacy).ok) return legacy
+    if (legacy && legacy.id !== 'trip_amap_guangzhou_demo_v1' && validateTripStaticForAmap(legacy).ok) return legacy
     return createDefaultAmapTrip('广州')
   }
   return parseStoredTrip(localStorage.getItem(K_TRIP_TACTICAL)) || createDemoTrip()
@@ -92,6 +92,47 @@ const state = reactive({
 
 if (!state.activeDayId && state.trip.days.length) state.activeDayId = state.trip.days[0].id
 
+function locateAndInitBlankAmapTrip(notifyFallback = false) {
+  if (state.settings.mapMode !== 'amap') return
+  const isBlank = state.trip.id.startsWith('trip_amap_blank_') && state.trip.days.length === 1 && state.trip.days[0].waypoints.length === 0
+  if (!isBlank) return
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (notifyFallback) showToast('当前环境不支持定位，已使用「广州」空白行程模板')
+    return
+  }
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      if (state.settings.mapMode !== 'amap') return
+      if (state.trip.days.length !== 1 || state.trip.days[0].waypoints.length > 0) return
+      const lng = +pos.coords.longitude.toFixed(5)
+      const lat = +pos.coords.latitude.toFixed(5)
+      if (!isAmapValidCoord(lng, lat)) {
+        if (notifyFallback) showToast('当前位置不在高德合法区域，已使用「广州」空白行程模板')
+        return
+      }
+      if (!state.settings.amapKey.trim()) return
+      const detected = await reverseGeocodeCity(lng, lat, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+      if (!detected || isFictionalCityName(detected)) return
+      if (state.settings.mapMode !== 'amap' || state.trip.days.length !== 1 || state.trip.days[0].waypoints.length > 0) return
+      const blank = createDefaultAmapTrip(detected)
+      blank.center = { lng, lat }
+      state.trip = blank
+      state.activeDayId = blank.days[0].id
+      state.selectedWaypointId = null
+      state.replayTick++
+      showToast(`已定位至「${detected}」，已生成当地空白行程模板`)
+    },
+    () => {
+      if (notifyFallback) showToast('未获取位置授权，已使用「广州」空白行程模板')
+    },
+    { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
+  )
+}
+
+if (initSettings.mapMode === 'amap' && state.trip.id.startsWith('trip_amap_blank_')) {
+  locateAndInitBlankAmapTrip(false)
+}
+
 watch(() => state.trip, (v) => { try { localStorage.setItem(tripStorageKey(state.settings.mapMode), JSON.stringify(v)) } catch { /* ignore */ } }, { deep: true })
 watch(() => state.settings, (v) => { persistSettings(v); document.documentElement.setAttribute('data-theme', v.mapTheme) }, { deep: true, immediate: true })
 
@@ -130,6 +171,9 @@ export function useTripStore() {
     state.activeDayId = state.trip.days[0]?.id || ''
     state.selectedWaypointId = null
     state.replayTick++
+    if (mode === 'amap' && state.trip.id.startsWith('trip_amap_blank_')) {
+      locateAndInitBlankAmapTrip(true)
+    }
     return true
   }
 

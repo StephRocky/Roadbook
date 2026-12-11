@@ -609,7 +609,7 @@ async function initAmap() {
       ;['mapmove', 'zoomchange', 'dragging', 'rotatechange', 'resize'].forEach(e => amapInstance.on(e, onM))
       ;['moveend', 'zoomend', 'dragend'].forEach(e => amapInstance.on(e, onE))
       amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap() })
-      amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
+      amapReady.value = true
     } else {
       amapInstance.setMapStyle(style); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
     }

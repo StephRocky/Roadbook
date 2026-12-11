@@ -34,8 +34,11 @@ export function exportTripToMarkdown(trip: Trip): string {
   return out.join('\n')
 }
 
-export const getBlankMarkdownTemplate = () =>
-  `# 我的城市漫游计划\n> 城市: 成都 | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - 2026-12-12 城市初探\n- [ ] 太古里设计酒店 [起点] | 放下行李轻装出发\n- [ ] 人民公园鹤鸣茶社 @上午 | 喝盖碗茶感受慢生活\n- [ ] 宽窄巷子 | 漫步青砖老巷\n- [ ] 蜀风雅韵川剧 @15:00 | 提前 20 分钟检票\n- [ ] 九眼桥 @夜景 | 河岸灯光与微醺夜游\n- [ ] 太古里设计酒店 [终点] | 返回安全屋\n`
+export const getBlankMarkdownTemplate = (city = '广州') => {
+  const c = city.trim() || '广州'
+  const today = new Date().toISOString().slice(0, 10)
+  return `# ${c}自由探索行程\n> 城市: ${c} | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - ${today} ${c}探索 Day 1\n`
+}
 
 export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Trip {
   let title = '自定义战术行程', city = fallbackCity, day: DayPlan | null = null

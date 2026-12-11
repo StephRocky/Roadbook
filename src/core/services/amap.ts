@@ -119,3 +119,25 @@ export async function reverseGeocodeAmap(
     )
   })
 }
+
+export async function reverseGeocodeCity(
+  lng: number,
+  lat: number,
+  apiKey: string,
+  securityCode: string
+): Promise<string | null> {
+  if (!apiKey.trim()) return null
+  const AMap = await loadAmapSdk(apiKey, securityCode)
+  return new Promise((resolve) => {
+    new AMap.Geocoder({ radius: 1000, extensions: 'base' }).getAddress(
+      [lng, lat],
+      (status: string, result: any) => {
+        const comp = status === 'complete' ? result?.regeocode?.addressComponent : null
+        if (!comp) return resolve(null)
+        const raw = (Array.isArray(comp.city) ? comp.city[0] : comp.city) || comp.province || ''
+        const cleaned = String(raw).replace(/市$/, '').trim()
+        resolve(cleaned || null)
+      }
+    )
+  })
+}
