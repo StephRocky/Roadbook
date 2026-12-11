@@ -237,19 +237,7 @@ export async function searchAmapPoiCandidates(
   const AMap = await loadAmapSdk(apiKey, securityCode)
   const pageSize = Math.max(10, Math.min(25, limit * 3))
 
-  const runRawSearch = (kw: string, searchCity: string, citylimit: boolean) =>
-    new Promise<any[]>((resolve) => {
-      try {
-        new AMap.PlaceSearch({ city: searchCity || '全国', pageSize, citylimit, extensions: 'all' }).search(
-          kw,
-          (status: string, result: any) => {
-            resolve(status === 'complete' && Array.isArray(result?.poiList?.pois) ? result.poiList.pois : [])
-          }
-        )
-      } catch {
-        resolve([])
-      }
-    })
+  const runRawSearch = (kw: string, searchCity: string, citylimit: boolean) => placeSearch(AMap, { city: searchCity || '全国', pageSize, citylimit, extensions: 'all' }, kw)
 
   const collectFiltered = (rawList: any[], applyFilter: boolean, acc: PoiResult[], seen: Set<string>) => {
     for (const p of rawList) {
@@ -319,31 +307,16 @@ export async function searchAmapCityCandidates(
   if (!apiKey.trim() || !kwCheck.ok) return []
   const q = kwCheck.value
   const AMap = await loadAmapSdk(apiKey, securityCode)
-  const queryPlaces = (type?: string) =>
-    new Promise<any[]>((resolve) => {
-      try {
-        new AMap.PlaceSearch({ city: '全国', pageSize: 10, extensions: 'all', ...(type ? { type } : {}) }).search(
-          q,
-          (status: string, result: any) => {
-            resolve(status === 'complete' && Array.isArray(result?.poiList?.pois) ? result.poiList.pois : [])
-          }
-        )
-      } catch {
-        resolve([])
-      }
-    })
-
+  const queryPlaces = (type?: string) => placeSearch(AMap, { city: '全国', pageSize: 10, extensions: 'all', ...(type ? { type } : {}) }, q)
   let raw = await queryPlaces('190100')
   if (!raw.length) raw = await queryPlaces()
 
-  const [minLng, maxLng] = SECURITY_CONFIG.geo.amapChinaLng
-  const [minLat, maxLat] = SECURITY_CONFIG.geo.amapChinaLat
   const seen = new Set<string>()
   const list: CityCandidate[] = []
   for (const p of raw) {
     if (!p?.location) continue
     const lng = Number(p.location.lng), lat = Number(p.location.lat)
-    if (!(lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat)) continue
+    if (!isAmapValidCoord(lng, lat)) continue
     const province = sanitizeField(p.pname, 'cityName')
     const city = sanitizeField(p.cityname, 'cityName')
     const district = sanitizeField(p.adname, 'cityName')
@@ -370,61 +343,43 @@ export async function searchAmapPoi(
   return list[0] || null
 }
 
+const placeSearch = (AMap: any, opts: Record<string, any>, kw: string) =>
+  new Promise<any[]>((resolve) => {
+    try {
+      new AMap.PlaceSearch(opts).search(kw, (status: string, res: any) =>
+        resolve(status === 'complete' && Array.isArray(res?.poiList?.pois) ? res.poiList.pois : [])
+      )
+    } catch { resolve([]) }
+  })
+
+const regeocode = (AMap: any, lng: number, lat: number, radius: number, extensions: 'all' | 'base') =>
+  new Promise<any>((resolve) => {
+    try {
+      new AMap.Geocoder({ radius, extensions }).getAddress([lng, lat], (status: string, res: any) =>
+        resolve(status === 'complete' ? res?.regeocode || null : null)
+      )
+    } catch { resolve(null) }
+  })
+
 export async function reverseGeocodeAmap(
-  lng: number,
-  lat: number,
-  apiKey: string,
-  securityCode: string
+  lng: number, lat: number, apiKey: string, securityCode: string
 ): Promise<{ name: string; address: string } | null> {
   if (!apiKey.trim() || !isAmapValidCoord(lng, lat)) return null
-  const AMap = await loadAmapSdk(apiKey, securityCode)
-  return new Promise((resolve) => {
-    try {
-      new AMap.Geocoder({ radius: 500, extensions: 'all' }).getAddress(
-        [lng, lat],
-        (status: string, result: any) => {
-          const regeo = status === 'complete' ? result?.regeocode : null
-          if (!regeo) return resolve(null)
-          const rawName =
-            regeo.pois?.[0]?.name ||
-            regeo.aois?.[0]?.name ||
-            regeo.addressComponent?.township ||
-            regeo.addressComponent?.district ||
-            '地图标点'
-          resolve({
-            name: sanitizeField(rawName, 'waypointName') || '地图标点',
-            address: sanitizeField(regeo.formattedAddress || '', 'waypointAddress')
-          })
-        }
-      )
-    } catch {
-      resolve(null)
-    }
-  })
+  const regeo = await regeocode(await loadAmapSdk(apiKey, securityCode), lng, lat, 500, 'all')
+  if (!regeo) return null
+  const rawName = regeo.pois?.[0]?.name || regeo.aois?.[0]?.name || regeo.addressComponent?.township || regeo.addressComponent?.district || '地图标点'
+  return {
+    name: sanitizeField(rawName, 'waypointName') || '地图标点',
+    address: sanitizeField(regeo.formattedAddress || '', 'waypointAddress')
+  }
 }
 
 export async function reverseGeocodeCity(
-  lng: number,
-  lat: number,
-  apiKey: string,
-  securityCode: string
+  lng: number, lat: number, apiKey: string, securityCode: string
 ): Promise<string | null> {
   if (!apiKey.trim() || !isAmapValidCoord(lng, lat)) return null
-  const AMap = await loadAmapSdk(apiKey, securityCode)
-  return new Promise((resolve) => {
-    try {
-      new AMap.Geocoder({ radius: 1000, extensions: 'base' }).getAddress(
-        [lng, lat],
-        (status: string, result: any) => {
-          const comp = status === 'complete' ? result?.regeocode?.addressComponent : null
-          if (!comp) return resolve(null)
-          const raw = (Array.isArray(comp.city) ? comp.city[0] : comp.city) || comp.province || ''
-          const cleaned = sanitizeField(String(raw).replace(/市$/, '').trim(), 'cityName')
-          resolve(cleaned || null)
-        }
-      )
-    } catch {
-      resolve(null)
-    }
-  })
+  const comp = (await regeocode(await loadAmapSdk(apiKey, securityCode), lng, lat, 1000, 'base'))?.addressComponent
+  if (!comp) return null
+  const raw = (Array.isArray(comp.city) ? comp.city[0] : comp.city) || comp.province || ''
+  return sanitizeField(String(raw).replace(/市$/, '').trim(), 'cityName') || null
 }

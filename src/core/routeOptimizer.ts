@@ -8,63 +8,91 @@ const SLOTS: TimeSlot[] = ['morning', 'noon', 'afternoon', 'evening', 'night']
 
 function parseMin(t?: string) {
   const m = t?.match(/^(\d{1,2}):(\d{2})$/)
-  return m ? Number(m[1]) * 60 + Number(m[2]) : 720
+  return m ? +m[1] * 60 + +m[2] : 720
 }
 
 function solveTsp(nodes: Waypoint[], start?: Waypoint, end?: Waypoint): Waypoint[] {
-  if (nodes.length <= 1) return [...nodes]
-  const pool = [...nodes], ord: Waypoint[] = []
-  let cur = start || pool.shift()!
-  if (!start) ord.push(cur)
-  while (pool.length) {
-    let bi = 0, bc = Infinity
-    for (let i = 0; i < pool.length; i++) {
-      const d = haversineKm(cur, pool[i])
+  const n = nodes.length
+  if (n <= 1) return [...nodes]
+
+  // Build flat pairwise distance matrix for [nodes[0..n-1], start?, end?]
+  const sIdx = start ? n : -1
+  const eIdx = end ? n + (start ? 1 : 0) : -1
+  const m = n + (start ? 1 : 0) + (end ? 1 : 0)
+  const all = start ? (end ? [...nodes, start, end] : [...nodes, start]) : end ? [...nodes, end] : nodes
+  const dist = new Float64Array(m * m)
+  for (let i = 0; i < m; i++) {
+    for (let j = i + 1; j < m; j++) {
+      const d = haversineKm(all[i], all[j])
+      dist[i * m + j] = dist[j * m + i] = d
+    }
+  }
+
+  // Nearest-neighbor seed
+  const used = new Uint8Array(n)
+  const ord = new Int32Array(n)
+  let cur = sIdx
+  let filled = 0
+  if (cur === -1) { cur = 0; used[0] = 1; ord[filled++] = 0 }
+  while (filled < n) {
+    let bi = -1, bc = Infinity
+    const row = cur * m
+    for (let i = 0; i < n; i++) {
+      if (used[i]) continue
+      const d = dist[row + i]
       if (d < bc) { bc = d; bi = i }
     }
-    cur = pool.splice(bi, 1)[0]
-    ord.push(cur)
+    used[bi] = 1
+    ord[filled++] = cur = bi
   }
 
-  const cost = (arr: Waypoint[]) => {
-    let c = 0
-    if (start && arr.length) c += haversineKm(start, arr[0])
-    for (let i = 0; i < arr.length - 1; i++) c += haversineKm(arr[i], arr[i + 1])
-    if (end && arr.length) c += haversineKm(arr[arr.length - 1], end)
-    return c
-  }
-
-  let best = ord, bestD = cost(best), improved = true, guard = 0
-  while (improved && guard++ < 40) {
+  // O(1)-delta in-place 2-opt (zero allocations, zero trig in loop)
+  for (let guard = 0, improved = true; improved && guard < 40; guard++) {
     improved = false
-    for (let i = 0; i < best.length - 1; i++) {
-      for (let j = i + 1; j < best.length; j++) {
-        const cand = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)]
-        const d = cost(cand)
-        if (d + 0.001 < bestD) { best = cand; bestD = d; improved = true }
+    for (let i = 0; i < n - 1; i++) {
+      const prev = i === 0 ? sIdx : ord[i - 1]
+      const a = ord[i]
+      for (let j = i + 1; j < n; j++) {
+        const b = ord[j]
+        const next = j === n - 1 ? eIdx : ord[j + 1]
+        const oldD = (prev >= 0 ? dist[prev * m + a] : 0) + (next >= 0 ? dist[b * m + next] : 0)
+        const newD = (prev >= 0 ? dist[prev * m + b] : 0) + (next >= 0 ? dist[a * m + next] : 0)
+        if (newD + 0.001 < oldD) {
+          for (let l = i, r = j; l < r; l++, r--) { const tmp = ord[l]; ord[l] = ord[r]; ord[r] = tmp }
+          improved = true
+          break
+        }
       }
     }
   }
-  return best
+
+  const res: Waypoint[] = new Array(n)
+  for (let i = 0; i < n; i++) res[i] = nodes[ord[i]]
+  return res
 }
 
 export function optimizeDayWaypoints(wps: Waypoint[]) {
   const beforeKm = totalRouteDistanceKm(wps)
   if (wps.length <= 2) return { optimized: [...wps], beforeKm, afterKm: beforeKm, summary: '至少需要 3 个地点才能优化路线' }
 
-  const start = wps.find((w) => w.isStart)
-  const end = wps.find((w) => w.isEnd && w.id !== start?.id)
-  const mid = wps.filter((w) => w.id !== start?.id && w.id !== end?.id)
-  const hard = mid.filter((w) => w.timeConstraint.type === 'hard').sort((a, b) => parseMin(a.timeConstraint.time) - parseMin(b.timeConstraint.time))
-  const soft = mid.filter((w) => w.timeConstraint.type === 'soft')
-  const free = mid.filter((w) => w.timeConstraint.type === 'none')
+  const start = wps.find(w => w.isStart)
+  const end = wps.find(w => w.isEnd && w.id !== start?.id)
+  const hard: Waypoint[] = [], soft: Waypoint[] = [], free: Waypoint[] = []
+  for (const w of wps) {
+    if (w.id === start?.id || w.id === end?.id) continue
+    if (w.timeConstraint.type === 'hard') hard.push(w)
+    else if (w.timeConstraint.type === 'soft') soft.push(w)
+    else free.push(w)
+  }
+  hard.sort((a, b) => parseMin(a.timeConstraint.time) - parseMin(b.timeConstraint.time))
+
+  const finish = (opt: Waypoint[]) => {
+    const afterKm = totalRouteDistanceKm(opt)
+    return { optimized: opt, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
+  }
 
   if (!hard.length) {
-    if (!soft.length) {
-      const opt = [...(start ? [start] : []), ...solveTsp(free, start, end), ...(end ? [end] : [])]
-      const afterKm = totalRouteDistanceKm(opt)
-      return { optimized: opt, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
-    }
+    if (!soft.length) return finish([...(start ? [start] : []), ...solveTsp(free, start, end), ...(end ? [end] : [])])
     const buckets: Record<TimeSlot, Waypoint[]> = { morning: [], noon: [], afternoon: [], evening: [], night: [] }
     for (const s of soft) buckets[s.timeConstraint.slot || 'afternoon'].push(s)
     for (const f of free) buckets[start && haversineKm(start, f) < 3.5 ? 'morning' : 'afternoon'].push(f)
@@ -74,20 +102,20 @@ export function optimizeDayWaypoints(wps: Waypoint[]) {
     for (let i = 0; i < SLOTS.length; i++) {
       const b = buckets[SLOTS[i]]
       if (!b.length) continue
-      const next = SLOTS.slice(i + 1).map((k) => buckets[k]).find((x) => x.length)?.[0] || end
+      let next = end
+      for (let k = i + 1; k < SLOTS.length; k++) if (buckets[SLOTS[k]].length) { next = buckets[SLOTS[k]][0]; break }
       const solved = solveTsp(b, prev, next)
       out.push(...solved)
       prev = solved[solved.length - 1]
     }
     if (end) out.push(end)
-    const afterKm = totalRouteDistanceKm(out)
-    return { optimized: out, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
+    return finish(out)
   }
 
   const segs: Waypoint[][] = Array.from({ length: hard.length + 1 }, () => [])
-  const bounds = hard.map((h) => parseMin(h.timeConstraint.time))
+  const bounds = hard.map(h => parseMin(h.timeConstraint.time))
   for (const s of soft) {
-    const idx = bounds.findIndex((m) => SLOT_MIN[s.timeConstraint.slot || 'afternoon'] < m)
+    const idx = bounds.findIndex(m => SLOT_MIN[s.timeConstraint.slot || 'afternoon'] < m)
     segs[idx === -1 ? hard.length : idx].push(s)
   }
   const anchors = [start, ...hard, end]
@@ -107,6 +135,5 @@ export function optimizeDayWaypoints(wps: Waypoint[]) {
     if (i < hard.length) out.push(hard[i])
   }
   if (end) out.push(end)
-  const afterKm = totalRouteDistanceKm(out)
-  return { optimized: out, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
+  return finish(out)
 }

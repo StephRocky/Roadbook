@@ -7,22 +7,24 @@ const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
 const MONO = '"SF Mono", Menlo, monospace'
 const DAY_COLORS = ['#A855F7', '#38BDF8', '#34D399', '#FBBF24', '#FB7185', '#818CF8', '#2DD4BF']
 
-const loadSvg = (k: GtaIconKey, ok: boolean) =>
-  new Promise<HTMLImageElement>((res, rej) => {
-    const url = URL.createObjectURL(new Blob([buildStandaloneSvgString(k, ok, 64)], { type: 'image/svg+xml;charset=utf-8' }))
-    const img = new Image()
-    img.onload = () => { URL.revokeObjectURL(url); res(img) }
-    img.onerror = e => { URL.revokeObjectURL(url); rej(e) }
-    img.src = url
-  })
-
-function rr(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  c.beginPath()
-  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r)
-  c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-  c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r)
-  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath()
+const svgCache = new Map<string, Promise<HTMLImageElement>>()
+const loadSvg = (k: GtaIconKey, ok: boolean) => {
+  const id = `${k}_${+ok}`
+  let p = svgCache.get(id)
+  if (!p) {
+    p = new Promise<HTMLImageElement>((res, rej) => {
+      const url = URL.createObjectURL(new Blob([buildStandaloneSvgString(k, ok, 64)], { type: 'image/svg+xml;charset=utf-8' }))
+      const img = new Image()
+      img.onload = () => { URL.revokeObjectURL(url); res(img) }
+      img.onerror = e => { URL.revokeObjectURL(url); svgCache.delete(id); rej(e) }
+      img.src = url
+    })
+    svgCache.set(id, p)
+  }
+  return p
 }
+
+const rr = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { c.beginPath(); c.roundRect(x, y, w, h, r) }
 
 function traceSmooth(c: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
   if (pts.length < 2) return
@@ -313,13 +315,9 @@ export async function generateMissionPosterDataUrl(opt: {
   // Running-app style GPS route thumbnail
   drawRouteThumbnail(c, { x: 56, y: headH, w: W - 112, h: thumbH }, days, stop.name, totalKm, dark)
 
-  const imgs = new Map<string, HTMLImageElement>()
-  await Promise.all(
-    days.flatMap(d => d.waypoints).map(async wp => {
-      const k = `${wp.iconKey}_${+wp.checkedIn}`
-      if (!imgs.has(k)) { try { imgs.set(k, await loadSvg(wp.iconKey, wp.checkedIn)) } catch {} }
-    })
-  )
+  const imgs = new Map<string, HTMLImageElement>(), uniq = new Map<string, [GtaIconKey, boolean]>()
+  for (const d of days) for (const wp of d.waypoints) uniq.set(`${wp.iconKey}_${+wp.checkedIn}`, [wp.iconKey, wp.checkedIn])
+  await Promise.all([...uniq].map(async ([k, [ik, ok]]) => { try { imgs.set(k, await loadSvg(ik, ok)) } catch {} }))
 
   let y = headH + thumbH + 34
   for (const day of days) {

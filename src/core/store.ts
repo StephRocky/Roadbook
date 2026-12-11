@@ -174,12 +174,24 @@ export function useTripStore() {
   const totalCount = computed(() => activeDay.value?.waypoints.length ?? 0)
   const lastCheckedIndex = computed(() => { let i = -1; activeDay.value?.waypoints.forEach((w, k) => { if (w.checkedIn) i = k }); return i })
 
+  const makeDay = (name: string, idx: number, date: string, ts = Date.now()) => ({
+    id: `day_${ts}_${idx}`, dayIndex: idx, date,
+    title: sliceChars(`${name}探索 Day ${idx}`, SECURITY_CONFIG.fields.dayTitle.maxLength),
+    waypoints: [] as Waypoint[], routeDrawn: false
+  })
+  const cascadeStops = (fromIdx: number) => {
+    for (let i = fromIdx + 1; i < state.trip.stops.length; i++) {
+      const prevLast = state.trip.stops[i - 1].days[state.trip.stops[i - 1].days.length - 1]?.date, curr = state.trip.stops[i]
+      if (prevLast && curr.days[0]?.date && curr.days[0].date < prevLast) curr.days.forEach((d, di) => { d.date = addDaysIso(prevLast, di) })
+    }
+  }
+  const selectStopDay = (stopId: string, dayId: string, replay = false) => {
+    state.activeStopId = stopId; state.activeDayId = dayId; state.selectedWaypointId = null
+    if (replay) state.replayTick++
+  }
   const setActiveStop = (stopId: string) => {
     const target = state.trip.stops.find(s => s.id === stopId)
-    if (!target) return
-    state.activeStopId = target.id
-    state.activeDayId = target.days[0]?.id || ''
-    state.selectedWaypointId = null
+    if (target) selectStopDay(target.id, target.days[0]?.id || '')
   }
   const setActiveDay = (id: string) => {
     if (!activeStop.value?.days.some(d => d.id === id)) return
@@ -360,29 +372,13 @@ export function useTripStore() {
     if (!resolved.ok) { showToast(resolved.error); return false }
 
     const ts = Date.now()
-    const finalTitle = titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
     const newStop: RegionStop = {
-      id: `stop_${ts}_${state.trip.stops.length + 1}`,
-      name,
-      title: finalTitle,
-      scope: safeScope,
-      center: resolved.center,
-      days: [
-        {
-          id: `day_${ts}_1`,
-          dayIndex: 1,
-          date: startDate,
-          title: sliceChars(`${name}探索 Day 1`, SECURITY_CONFIG.fields.dayTitle.maxLength),
-          waypoints: [],
-          routeDrawn: false
-        }
-      ]
+      id: `stop_${ts}_${state.trip.stops.length + 1}`, name,
+      title: titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
+      scope: safeScope, center: resolved.center, days: [makeDay(name, 1, startDate, ts)]
     }
     state.trip.stops.push(newStop)
-    state.activeStopId = newStop.id
-    state.activeDayId = newStop.days[0].id
-    state.selectedWaypointId = null
-    state.replayTick++
+    selectStopDay(newStop.id, newStop.days[0].id, true)
     showToast(`已新增${safeScope === 'province' ? '省级' : '城市'}站点「${name}」(${startDate})`)
     return true
   }
@@ -401,51 +397,29 @@ export function useTripStore() {
     if (!isValidIsoDate(patch.startDate)) { showToast('请选择有效的开始日期'); return false }
 
     if (stopIdx > 0) {
-      const prev = state.trip.stops[stopIdx - 1]
-      const prevLast = prev.days[prev.days.length - 1]?.date
+      const prev = state.trip.stops[stopIdx - 1], prevLast = prev.days[prev.days.length - 1]?.date
       if (prevLast && patch.startDate < prevLast) {
         showToast(`开始日期 (${patch.startDate}) 不能早于上一站「${prev.name}」的最后一天 (${prevLast})`)
         return false
       }
     }
 
-    const safeScope: MapScope = patch.scope === 'province' ? 'province' : 'city'
-    const name = cityCheck.value
+    const safeScope: MapScope = patch.scope === 'province' ? 'province' : 'city', name = cityCheck.value
     const regionChanged = name !== stop.name || safeScope !== stop.scope
     if (regionChanged || patch.center) {
       const resolved = await resolveRegionOnlineOrPreset(name, safeScope, patch.center)
       if (!resolved.ok) { showToast(resolved.error); return false }
       stop.center = resolved.center
     }
-    stop.name = name
-    stop.scope = safeScope
+    stop.name = name; stop.scope = safeScope
     stop.title = titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
     if (regionChanged) {
-      const ts = Date.now()
-      stop.days = [
-        {
-          id: `day_${ts}_1`,
-          dayIndex: 1,
-          date: patch.startDate,
-          title: sliceChars(`${name}探索 Day 1`, SECURITY_CONFIG.fields.dayTitle.maxLength),
-          waypoints: [],
-          routeDrawn: false
-        }
-      ]
-      if (state.activeStopId === stop.id) {
-        state.activeDayId = stop.days[0].id
-        state.selectedWaypointId = null
-      }
+      stop.days = [makeDay(name, 1, patch.startDate)]
+      if (state.activeStopId === stop.id) selectStopDay(stop.id, stop.days[0].id)
     } else {
       stop.days.forEach((d, i) => { d.date = addDaysIso(patch.startDate, i) })
     }
-    for (let i = stopIdx + 1; i < state.trip.stops.length; i++) {
-      const prevLast = state.trip.stops[i - 1].days[state.trip.stops[i - 1].days.length - 1]?.date
-      const curr = state.trip.stops[i]
-      if (prevLast && curr.days[0]?.date && curr.days[0].date < prevLast) {
-        curr.days.forEach((d, di) => { d.date = addDaysIso(prevLast, di) })
-      }
-    }
+    cascadeStops(stopIdx)
     if (stopIdx === 0) state.trip.createdAt = patch.startDate
     state.replayTick++
     showToast(regionChanged ? `已更新站点「${stop.name}」并重置为空白日程` : `已更新站点「${stop.name}」`)
@@ -491,21 +465,11 @@ export function useTripStore() {
       Math.min(SECURITY_CONFIG.limits.maxInitialDays, Math.round(daysCount) || 1)
     )
     const ts = Date.now()
-    const days = Array.from({ length: clampedDays }, (_, i) => ({
-      id: `day_${ts}_${i + 1}`,
-      dayIndex: i + 1,
-      date: addDaysIso(baseIso, i),
-      title: sliceChars(`${name}探索 Day ${i + 1}`, SECURITY_CONFIG.fields.dayTitle.maxLength),
-      waypoints: [],
-      routeDrawn: false
-    }))
+    const days = Array.from({ length: clampedDays }, (_, i) => makeDay(name, i + 1, addDaysIso(baseIso, i), ts))
     const finalTitle = titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
     const stop: RegionStop = { id: `stop_${ts}_1`, name, title: finalTitle, scope, center: resolved.center, days }
     state.trip = { id: `trip_${ts}`, createdAt: days[0].date, stops: [stop] }
-    state.activeStopId = stop.id
-    state.activeDayId = days[0].id
-    state.selectedWaypointId = null
-    state.replayTick++
+    selectStopDay(stop.id, days[0].id, true)
     showToast(`已新建「${name}」空白${scope === 'province' ? '省级' : '城市'}地图`)
     return true
   }
@@ -515,22 +479,14 @@ export function useTripStore() {
     if (!stop || !isValidIsoDate(iso) || !stop.days.length) { showToast('请选择有效的出发日期'); return false }
     const stopIdx = state.trip.stops.findIndex(s => s.id === stop.id)
     if (stopIdx > 0) {
-      const prev = state.trip.stops[stopIdx - 1]
-      const prevLast = prev.days[prev.days.length - 1]?.date
+      const prev = state.trip.stops[stopIdx - 1], prevLast = prev.days[prev.days.length - 1]?.date
       if (prevLast && iso < prevLast) {
         showToast(`「${stop.name}」的开始日期 (${iso}) 不能早于上一站「${prev.name}」的最后一天 (${prevLast})`)
         return false
       }
     }
     stop.days.forEach((d, i) => { d.date = addDaysIso(iso, i) })
-    // 若后续站点的开始日期早于当前站新最后一天，自动顺延后续站点以保持无交叉
-    for (let i = stopIdx + 1; i < state.trip.stops.length; i++) {
-      const prevLast = state.trip.stops[i - 1].days[state.trip.stops[i - 1].days.length - 1]?.date
-      const curr = state.trip.stops[i]
-      if (prevLast && curr.days[0]?.date && curr.days[0].date < prevLast) {
-        curr.days.forEach((d, di) => { d.date = addDaysIso(prevLast, di) })
-      }
-    }
+    cascadeStops(stopIdx)
     if (stopIdx === 0) state.trip.createdAt = iso
     showToast(`已更新「${stop.name}」开始日期为 ${iso}`)
     return true
@@ -538,33 +494,12 @@ export function useTripStore() {
 
   function addDay() {
     const stop = activeStop.value; if (!stop) return
-    if (stop.days.length >= SECURITY_CONFIG.limits.maxDaysPerTrip) {
-      showToast(`单站最多支持 ${SECURITY_CONFIG.limits.maxDaysPerTrip} 天`)
-      return
-    }
-    const idx = stop.days.length + 1
-    const first = stop.days[0]?.date || fmtIso(new Date())
-    const newDate = addDaysIso(first, stop.days.length)
-    const day = {
-      id: `day_${Date.now()}_${idx}`,
-      dayIndex: idx,
-      date: newDate,
-      title: sliceChars(`${stop.name}探索 Day ${idx}`, SECURITY_CONFIG.fields.dayTitle.maxLength),
-      waypoints: [],
-      routeDrawn: false
-    }
+    if (stop.days.length >= SECURITY_CONFIG.limits.maxDaysPerTrip) { showToast(`单站最多支持 ${SECURITY_CONFIG.limits.maxDaysPerTrip} 天`); return }
+    const idx = stop.days.length + 1, newDate = addDaysIso(stop.days[0]?.date || fmtIso(new Date()), stop.days.length)
+    const day = makeDay(stop.name, idx, newDate)
     stop.days.push(day)
-    // 若新增日期超过下一站首日，自动顺延后续站点避免交叉
-    const stopIdx = state.trip.stops.findIndex(s => s.id === stop.id)
-    for (let i = stopIdx + 1; i < state.trip.stops.length; i++) {
-      const prevLast = state.trip.stops[i - 1].days[state.trip.stops[i - 1].days.length - 1]?.date
-      const curr = state.trip.stops[i]
-      if (prevLast && curr.days[0]?.date && curr.days[0].date < prevLast) {
-        curr.days.forEach((d, di) => { d.date = addDaysIso(prevLast, di) })
-      }
-    }
-    state.activeDayId = day.id
-    state.selectedWaypointId = null
+    cascadeStops(state.trip.stops.findIndex(s => s.id === stop.id))
+    state.activeDayId = day.id; state.selectedWaypointId = null
     showToast(`已为「${stop.name}」新增 Day ${idx} (${newDate})`)
   }
 

@@ -141,8 +141,8 @@ const emit = defineEmits<{
 const stageRef = ref<HTMLElement | null>(null), mapCanvas = ref<HTMLCanvasElement | null>(null), amapContainer = ref<HTMLElement | null>(null)
 const stageW = ref(1000), stageH = ref(680)
 let stageRect = { left: 0, top: 0 }, resizeObserver: ResizeObserver | null = null, cachedCtx: CanvasRenderingContext2D | null = null
-const blipEls: (SVGGElement | null)[] = []
-const setBlipEl = (i: number, el: SVGGElement | null) => { blipEls[i] = el }
+const blipEls: (SVGGElement | null)[] = [], lastBlipTf: string[] = []
+const setBlipEl = (i: number, el: SVGGElement | null) => { if (blipEls[i] !== el) lastBlipTf[i] = ''; blipEls[i] = el }
 
 const insets = computed(() => ({ top: props.safeInsets?.top ?? 80, right: props.safeInsets?.right ?? 24, bottom: props.safeInsets?.bottom ?? 24, left: props.safeInsets?.left ?? 24 }))
 const amapFailed = ref(false)
@@ -214,7 +214,7 @@ function runLightUp() {
   })
 }
 watch(() => props.replayTick, runLightUp)
-watch(() => props.waypoints.length, n => { blipEls.length = n; if (visibleCount.value < n) visibleCount.value = n })
+watch(() => props.waypoints.length, n => { blipEls.length = lastBlipTf.length = n; if (visibleCount.value < n) visibleCount.value = n })
 
 const geoBounds = computed(() => {
   const list = props.waypoints, cb = cityMap.value.bounds
@@ -326,15 +326,6 @@ function segBezier(pts: { x: number; y: number }[], i: number) {
     cp2x: p2.x - (p3.x - p1.x) * t, cp2y: p2.y - (p3.y - p1.y) * t
   }
 }
-function traceFixedSpline(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], count: number) {
-  if (count < 2) return
-  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y)
-  for (let i = 0; i < count - 1; i++) {
-    const s = segBezier(pts, i)
-    ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y)
-  }
-}
-
 function drawFrame() {
   drawRafId = null
   const cv = mapCanvas.value; if (!cv) return
@@ -401,18 +392,18 @@ function drawFrame() {
     }
   }
 
-  // Draw fixed spline route only when routeDrawn is true (after clicking 优化路线)
   const drawCount = isReplaying.value ? Math.min(visibleCount.value, pts.length) : pts.length
   if (props.routeDrawn && drawCount > 1) {
+    const segs = Array.from({ length: drawCount - 1 }, (_, i) => segBezier(pts, i))
     ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'
-    traceFixedSpline(ctx, pts, drawCount)
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y)
+    for (let i = 0; i < segs.length; i++) { const s = segs[i]; ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y) }
     ctx.strokeStyle = 'rgba(168,85,247,.22)'; ctx.lineWidth = 13; ctx.setLineDash([]); ctx.stroke()
     ctx.strokeStyle = 'rgba(10,12,15,.88)'; ctx.lineWidth = 10; ctx.stroke()
 
     const dash = isReplaying.value ? [12, 8] : []
-    for (let i = 0; i < drawCount - 1; i++) {
-      const s = segBezier(pts, i)
-      const aDone = !!props.waypoints[i]?.checkedIn, bDone = !!props.waypoints[i + 1]?.checkedIn
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i], aDone = !!props.waypoints[i]?.checkedIn, bDone = !!props.waypoints[i + 1]?.checkedIn
       ctx.beginPath(); ctx.moveTo(s.p1.x, s.p1.y); ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y)
       if (aDone && bDone) {
         ctx.setLineDash([]); ctx.strokeStyle = 'rgba(52,211,153,.28)'; ctx.lineWidth = 13; ctx.stroke()
@@ -432,9 +423,9 @@ function drawFrame() {
 
     ctx.setLineDash([]); ctx.font = '700 10px SF Mono,Menlo,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const dark = props.theme === 'dark', kms = segmentKms.value
-    for (let i = 0; i < drawCount - 1; i++) {
-      if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) < 68) continue
-      const s = segBezier(pts, i)
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i], dx = s.p2.x - s.p1.x, dy = s.p2.y - s.p1.y
+      if (dx * dx + dy * dy < 4624) continue
       const mx = 0.125 * s.p1.x + 0.375 * s.cp1x + 0.375 * s.cp2x + 0.125 * s.p2.x
       const my = 0.125 * s.p1.y + 0.375 * s.cp1y + 0.375 * s.cp2y + 0.125 * s.p2.y
       const segDone = !!props.waypoints[i]?.checkedIn && !!props.waypoints[i + 1]?.checkedIn
@@ -447,10 +438,10 @@ function drawFrame() {
     ctx.restore()
   }
 
-  // Imperatively position blip DOM nodes (bypasses Vue VDOM completely!)
   for (let i = 0; i < pts.length; i++) {
-    const el = blipEls[i]
-    if (el) el.setAttribute('transform', `translate(${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)})`)
+    const el = blipEls[i]; if (!el) continue
+    const tf = `translate(${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)})`
+    if (lastBlipTf[i] !== tf) { el.setAttribute('transform', tf); lastBlipTf[i] = tf }
   }
 
   // Draw directional arrow anchored at start waypoint only when routeDrawn is true
@@ -542,28 +533,24 @@ function expandBoundsWithWaypoints(b: RegionBounds, padLng: number, padLat: numb
   }
 }
 
+const mkBounds = (minLng: number, minLat: number, maxLng: number, maxLat: number) => new window.AMap.Bounds(new window.AMap.LngLat(minLng, minLat), new window.AMap.LngLat(maxLng, maxLat))
+const amapPad = (t: number, r: number, b: number, l: number) => [Math.round(insets.value.top + t), Math.round(insets.value.right + r), Math.round(insets.value.bottom + b), Math.round(insets.value.left + l)]
 function setAmapLimitBox(b: { minLng: number; maxLng: number; minLat: number; maxLat: number }) {
   if (!amapInstance || !window.AMap) return
   amapInstance.clearLimitBounds?.()
-  amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(b.minLng, b.minLat), new window.AMap.LngLat(b.maxLng, b.maxLat)))
+  amapInstance.setLimitBounds?.(mkBounds(b.minLng, b.minLat, b.maxLng, b.maxLat))
 }
 
 function applyAmapLimit(fitIfEmpty = false) {
   if (!amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
-  const seq = ++amapLimitSeq
-  const regionName = props.cityName || ''
-  const scope = props.mapScope || 'city'
-  const key = `${scope}:${regionName}`
+  const seq = ++amapLimitSeq, regionName = props.cityName || '', scope = props.mapScope || 'city', key = `${scope}:${regionName}`
   try {
     const base = getBaseRegionBounds()
     if (base) {
       const hasExact = cachedDistrictBounds?.key === key
-      const padLng = hasExact ? 0 : (scope === 'province' ? 0.15 : 0.25)
-      const padLat = hasExact ? 0 : (scope === 'province' ? 0.15 : 0.22)
-      setAmapLimitBox(expandBoundsWithWaypoints(base, padLng, padLat))
+      setAmapLimitBox(expandBoundsWithWaypoints(base, hasExact ? 0 : scope === 'province' ? 0.15 : 0.25, hasExact ? 0 : scope === 'province' ? 0.15 : 0.22))
     }
-  } catch { /* ignore invalid bounds */ }
-
+  } catch { /* ignore */ }
   if (!regionName || !props.amapKey.trim() || cachedDistrictBounds?.key === key) return
   import('@/core/services/amap')
     .then(({ getAmapDistrictBounds }) => getAmapDistrictBounds(regionName, scope, props.amapKey, props.amapSecurityCode))
@@ -573,11 +560,7 @@ function applyAmapLimit(fitIfEmpty = false) {
       try {
         setAmapLimitBox(expandBoundsWithWaypoints(exact, 0, 0))
         if (fitIfEmpty && !props.waypoints.some(w => isAmapValidCoord(w.lng, w.lat))) {
-          amapInstance.setBounds(
-            new window.AMap.Bounds(new window.AMap.LngLat(exact.minLng, exact.minLat), new window.AMap.LngLat(exact.maxLng, exact.maxLat)),
-            true,
-            [Math.round(insets.value.top + 28), Math.round(insets.value.right + 32), Math.round(insets.value.bottom + 36), Math.round(insets.value.left + 32)]
-          )
+          amapInstance.setBounds(mkBounds(exact.minLng, exact.minLat, exact.maxLng, exact.maxLat), true, amapPad(28, 32, 36, 32))
           kickAmap(160)
         }
       } catch { /* ignore */ }
@@ -591,21 +574,14 @@ function fitRouteBounds(animate = true) {
       const l = props.waypoints.filter(w => isAmapValidCoord(w.lng, w.lat))
       if (!l.length) {
         const rb = props.mapScope === 'province' ? getBaseRegionBounds() : null
-        if (rb) {
-          amapInstance.setBounds(
-            new window.AMap.Bounds(new window.AMap.LngLat(rb.minLng, rb.minLat), new window.AMap.LngLat(rb.maxLng, rb.maxLat)),
-            !animate,
-            [Math.round(insets.value.top + 28), Math.round(insets.value.right + 32), Math.round(insets.value.bottom + 36), Math.round(insets.value.left + 32)]
-          )
-        } else {
-          amapInstance.setZoomAndCenter(props.mapScope === 'province' ? 6 : 12, safeAmapCenter(), !animate)
-        }
+        if (rb) amapInstance.setBounds(mkBounds(rb.minLng, rb.minLat, rb.maxLng, rb.maxLat), !animate, amapPad(28, 32, 36, 32))
+        else amapInstance.setZoomAndCenter(props.mapScope === 'province' ? 6 : 12, safeAmapCenter(), !animate)
       } else if (l.length === 1) amapInstance.setZoomAndCenter(props.mapScope === 'province' ? 9 : 14, [l[0].lng, l[0].lat], !animate)
       else {
         const xs = l.map(w => w.lng), ys = l.map(w => w.lat)
-        amapInstance.setBounds(new window.AMap.Bounds(new window.AMap.LngLat(Math.min(...xs), Math.min(...ys)), new window.AMap.LngLat(Math.max(...xs), Math.max(...ys))), !animate, [Math.round(insets.value.top + 36), Math.round(insets.value.right + 44), Math.round(insets.value.bottom + 52), Math.round(insets.value.left + 44)])
+        amapInstance.setBounds(mkBounds(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)), !animate, amapPad(36, 44, 52, 44))
       }
-    } catch { /* ignore bounds error */ }
+    } catch { /* ignore */ }
     kickAmap(animate ? 650 : 120); return
   }
   const fit = geoBounds.value.fitScale, b = geoBounds.value, fitTx = (b.ox - stageW.value / 2) * (1 - fit), fitTy = (b.oy - stageH.value / 2) * (1 - fit)

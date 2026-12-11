@@ -218,14 +218,21 @@ function buildProvincial(regionName: string, wps: Waypoint[], center?: { lng: nu
   return markRaw({ cityName: regionName || '省级区域', isCoastal: false, bounds, polygons: [], roads: [], labels })
 }
 
+const mapCache = new Map<string, CityVectorMap>()
+
 export const buildCityVectorMap = (
   cityName: string,
   waypoints: Waypoint[],
   center?: { lng: number; lat: number },
   scope: 'city' | 'province' = 'city'
-) =>
-  scope === 'province'
-    ? buildProvincial(cityName, waypoints, center)
-    : isLosSantosCity(cityName, waypoints)
-      ? buildLosSantos()
-      : buildProcedural(cityName, waypoints, center)
+): CityVectorMap => {
+  if (scope !== 'province' && isLosSantosCity(cityName, waypoints)) return buildLosSantos()
+  let key = `${scope}|${cityName}|${center ? `${r5(center.lng)},${r5(center.lat)}` : ''}`
+  for (let i = 0; i < waypoints.length; i++) key += `|${r5(waypoints[i].lng)},${r5(waypoints[i].lat)}`
+  const hit = mapCache.get(key)
+  if (hit) { mapCache.delete(key); mapCache.set(key, hit); return hit }
+  const res = scope === 'province' ? buildProvincial(cityName, waypoints, center) : buildProcedural(cityName, waypoints, center)
+  if (mapCache.size >= 12) mapCache.delete(mapCache.keys().next().value!)
+  mapCache.set(key, res)
+  return res
+}
