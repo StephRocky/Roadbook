@@ -8,7 +8,6 @@
       :map-mode="store.state.settings.mapMode"
       :amap-key="store.state.settings.amapKey"
       :amap-security-code="store.state.settings.amapSecurityCode"
-      :amap-style-id="store.state.settings.amapStyleId"
       :replay-tick="store.state.replayTick"
       :city-name="store.state.trip.city"
       :city-center="store.state.trip.center"

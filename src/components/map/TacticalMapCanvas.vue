@@ -11,6 +11,7 @@
     @touchcancel="onTouchEnd"
   >
     <div v-show="effectiveMapMode === 'amap'" ref="amapContainer" class="amap-layer" />
+    <div v-show="effectiveMapMode === 'amap'" class="amap-tactical-veil" />
     <canvas v-show="effectiveMapMode === 'tactical'" ref="tacCanvas" class="tactical-canvas" />
 
     <svg class="route-overlay-svg" :viewBox="`0 0 ${stageW} ${stageH}`">
@@ -98,7 +99,7 @@
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: effectiveMapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
+      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 暗黑战术图' : 'AMAP 浅色战术图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
       <span v-if="effectiveMapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
@@ -158,14 +159,13 @@ const props = withDefaults(
     mapMode: 'tactical' | 'amap'
     amapKey: string
     amapSecurityCode: string
-    amapStyleId?: string
     replayTick: number
     cityName?: string
     cityCenter?: { lng: number; lat: number }
     safeInsets?: SafeInsets
     pickingLabel?: string | null
   }>(),
-  { amapStyleId: '', cityName: '洛圣都', pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
+  { cityName: '洛圣都', pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
 )
 
 const emit = defineEmits<{
@@ -592,14 +592,12 @@ async function initAmap() {
     if (seq !== amapInitSeq || !amapContainer.value || effectiveMapMode.value !== 'amap') return
     amapSig = sig
     const c = props.waypoints[0] || { lng: cityMap.value.bounds.centerLng, lat: cityMap.value.bounds.centerLat }
-    const rawStyle = props.amapStyleId?.trim() || ''
-    const style = rawStyle
-      ? (rawStyle.startsWith('amap://styles/') ? rawStyle : `amap://styles/${rawStyle}`)
-      : (props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal')
+    const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'
+    const features = props.theme === 'dark' ? ['bg', 'road', 'building'] : ['bg', 'road', 'building', 'point']
     if (!amapInstance) {
       amapInstance = new AMap.Map(amapContainer.value, {
         zoom: 12.5, zooms: [10, 18], center: [c.lng, c.lat], mapStyle: style,
-        features: ['bg', 'road', 'building', 'point'], showLabel: true, buildingAnimation: false,
+        features, showLabel: true, buildingAnimation: false,
         viewMode: '2D', rotateEnable: true, touchZoom: true, touchZoomCenter: 0, dragEnable: true, doubleClickZoom: true, animateEnable: true
       })
       const onS = () => { isInteracting.value = true; amapLock = true; kickAmap(500) }
@@ -611,12 +609,12 @@ async function initAmap() {
       amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap() })
       amapReady.value = true
     } else {
-      amapInstance.setMapStyle(style); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
+      amapInstance.setMapStyle(style); amapInstance.setFeatures?.(features); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
     }
   } catch (err: any) { amapReady.value = false; amapError.value = err?.message || '高德底图加载失败' }
 }
 
-watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode, props.amapStyleId], () => {
+watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode], () => {
   if (effectiveMapMode.value === 'amap') initAmap()
   else { centerTacticalAt(geoBounds.value.fitScale || 0.45); scheduleDraw() }
 }, { flush: 'post' })
@@ -858,8 +856,12 @@ onBeforeUnmount(() => {
 .map-stage.light.coastal{background:#B8DCF2}
 .picking-banner{position:absolute;top:86px;left:50%;transform:translateX(-50%);z-index:26;display:inline-flex;align-items:center;gap:10px;padding:8px 12px 8px 16px;border-radius:999px;font-size:12.5px;font-weight:700;color:var(--text-primary);border:1px solid rgba(168,85,247,.55);max-width:calc(100% - 28px)}
 .sm-pick-cancel{padding:4px 10px;font-size:11.5px}
-.amap-layer,.tactical-canvas,.route-overlay-svg{position:absolute;inset:0;width:100%;height:100%}
+.amap-layer,.amap-tactical-veil,.tactical-canvas,.route-overlay-svg{position:absolute;inset:0;width:100%;height:100%}
 .amap-layer,.tactical-canvas{z-index:1;display:block}
+.map-stage.dark .amap-layer{filter:grayscale(.42) contrast(1.24) brightness(.84) saturate(.78) hue-rotate(8deg)}
+.map-stage.light .amap-layer{filter:saturate(.82) contrast(1.06)}
+.amap-tactical-veil{z-index:1;pointer-events:none;background-image:linear-gradient(to right,rgba(148,163,184,.045) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,.045) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.06) 0%,rgba(7,12,20,.36) 100%);background-size:64px 64px,64px 64px,100% 100%}
+.map-stage.light .amap-tactical-veil{background-image:linear-gradient(to right,rgba(15,23,42,.03) 1px,transparent 1px),linear-gradient(to bottom,rgba(15,23,42,.03) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.03) 0%,rgba(15,23,42,.08) 100%)}
 .route-overlay-svg{z-index:2;pointer-events:none}
 .blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .36s ease}
 .blip-node.visible{opacity:1}

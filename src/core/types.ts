@@ -71,7 +71,6 @@ export interface AppSettings {
   deepseekModel: string
   amapKey: string
   amapSecurityCode: string
-  amapStyleId: string
   keyStorageMode: 'local' | 'session'
   mapTheme: 'dark' | 'light'
   mapMode: 'tactical' | 'amap'
