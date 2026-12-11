@@ -25,27 +25,13 @@
     <header class="top-hud liquid-glass">
       <div class="hud-left">
         <div class="brand-tag">
-          <span class="brand-dot" />
-          <span class="brand-name">WAYPOINT</span>
+          <span class="brand-dot" /><span class="brand-name">WAYPOINT</span>
           <button class="brand-city mono" title="切换城市 / 新建空白地图" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }} ▾</button>
         </div>
         <div class="day-tabs">
-          <div
-            v-for="d in store.state.trip.days"
-            :key="d.id"
-            class="day-tab-wrap"
-            :class="{ active: d.id === store.activeDay.value?.id }"
-          >
-            <button class="day-tab" @click="store.setActiveDay(d.id)">
-              Day {{ d.dayIndex }} · {{ d.date.slice(5) }}
-            </button>
-            <button
-              v-if="store.state.trip.days.length > 1"
-              type="button"
-              class="day-del-btn"
-              :title="`删除 Day ${d.dayIndex}`"
-              @click.stop="askDeleteDay(d)"
-            >×</button>
+          <div v-for="d in store.state.trip.days" :key="d.id" class="day-tab-wrap" :class="{ active: d.id === store.activeDay.value?.id }">
+            <button class="day-tab" @click="store.setActiveDay(d.id)">Day {{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
+            <button v-if="store.state.trip.days.length > 1" type="button" class="day-del-btn" :title="`删除 Day ${d.dayIndex}`" @click.stop="askDeleteDay(d)">×</button>
           </div>
           <button class="day-tab add-day" title="新增一天日程" @click="store.addDay()">+</button>
         </div>
@@ -75,22 +61,12 @@
           <div class="empty-title">当前日程还是空白</div>
           <div class="empty-sub">在下方输入地点名回车快加，或长按右侧地图任意位置直接点亮坐标</div>
         </div>
-        <div
-          v-for="(wp, idx) in activeWaypoints"
-          :key="wp.id"
-          class="wp-card"
-          :class="{ checked: wp.checkedIn, selected: store.state.selectedWaypointId === wp.id }"
-          @click="selectAndFocus(wp.id)"
-        >
+        <div v-for="(wp, idx) in activeWaypoints" :key="wp.id" class="wp-card" :class="{ checked: wp.checkedIn, selected: store.state.selectedWaypointId === wp.id }" @click="selectAndFocus(wp.id)">
           <button class="icon-btn" title="点击更换图标" @click.stop="$emit('open-icon-picker', wp.id)">
             <GtaIcon :icon-key="wp.iconKey" :checked="wp.checkedIn" :size="34" :show-badge="true" />
           </button>
-
           <div class="wp-body">
-            <div class="wp-title-row">
-              <span class="wp-index mono">{{ String(idx + 1).padStart(2, '0') }}</span>
-              <span class="wp-name">{{ wp.name }}</span>
-            </div>
+            <div class="wp-title-row"><span class="wp-index mono">{{ String(idx + 1).padStart(2, '0') }}</span><span class="wp-name">{{ wp.name }}</span></div>
             <div class="wp-meta">
               <span v-if="wp.isStart" class="pill start">起点</span>
               <span v-if="wp.isEnd" class="pill end">终点</span>
@@ -105,106 +81,41 @@
               <button class="mini-op danger" @click.stop="store.removeWaypoint(wp.id)">移除</button>
             </div>
           </div>
-
-          <button
-            class="checkin-btn"
-            :class="{ done: wp.checkedIn }"
-            :title="wp.checkedIn ? '取消打卡' : '点击打卡'"
-            @click.stop="store.toggleCheckIn(wp.id)"
-          >{{ wp.checkedIn ? '✓' : '打卡' }}</button>
+          <button class="checkin-btn" :class="{ done: wp.checkedIn }" :title="wp.checkedIn ? '取消打卡' : '点击打卡'" @click.stop="store.toggleCheckIn(wp.id)">{{ wp.checkedIn ? '✓' : '打卡' }}</button>
         </div>
       </TransitionGroup>
 
-      <form class="quick-add" @submit.prevent="handleQuickAdd">
-        <input v-model="newPlaceName" class="liquid-input" placeholder="输入地点名回车快加，添加后可在列表中按需编辑…" />
-        <button type="submit" class="liquid-btn accent" title="快速添加">+</button>
-      </form>
+      <QuickAddPlace placement="up" placeholder="输入地点名搜索候选并添加，回车检索…" @added="id => id && mapRef?.focusWaypoint(id)" />
     </aside>
 
     <transition name="slide-right">
-      <aside v-if="aiOpen" class="right-drawer liquid-glass">
-        <AiChatPanel :closable="true" @close="aiOpen = false" />
-      </aside>
+      <aside v-if="aiOpen" class="right-drawer liquid-glass"><AiChatPanel :closable="true" @close="aiOpen = false" /></aside>
     </transition>
 
-    <ConfirmModal
-      v-if="pendingDeleteDay"
-      :title="`确认删除 Day ${pendingDeleteDay.dayIndex}？`"
-      :message="`删除「Day ${pendingDeleteDay.dayIndex} · ${pendingDeleteDay.title}」将会清空该日程内的所有地点（共 ${pendingDeleteDay.count} 个）和路线规划，且无法恢复。`"
-      confirm-text="确认删除日程"
-      @confirm="confirmDeleteDay"
-      @cancel="pendingDeleteDay = null"
-    />
+    <ConfirmModal v-if="pendingDeleteDay" :title="`确认删除 Day ${pendingDeleteDay.dayIndex}？`" :message="`删除「Day ${pendingDeleteDay.dayIndex} · ${pendingDeleteDay.title}」将会清空该日程内的所有地点（共 ${pendingDeleteDay.count} 个）和路线规划，且无法恢复。`" confirm-text="确认删除日程" @confirm="confirmDeleteDay" @cancel="pendingDeleteDay = null" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
-import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
+import QuickAddPlace from '@/components/glass/QuickAddPlace.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
-import { useTripStore } from '@/core/store'
-import type { DayPlan } from '@/core/types'
+import { useTripViewActions } from '@/core/useTripViewActions'
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
-
 defineProps<{ pickingLabel?: string | null }>()
-
 defineEmits<{
-  (e: 'open-settings'): void
-  (e: 'open-markdown'): void
-  (e: 'open-poster'): void
-  (e: 'open-icon-picker', waypointId: string): void
-  (e: 'open-add-waypoint'): void
-  (e: 'open-edit-waypoint', waypointId: string): void
-  (e: 'open-city-switch'): void
-  (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void
-  (e: 'cancel-pick'): void
+  (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
+  (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
+  (e: 'open-city-switch'): void; (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
 }>()
 
-const store = useTripStore()
-const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null)
-const aiOpen = ref(false)
-const newPlaceName = ref('')
-const pendingDeleteDay = ref<{ id: string; dayIndex: number; title: string; count: number } | null>(null)
-const activeWaypoints = computed(() => store.activeDay.value?.waypoints || [])
+const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay, handleDropPin } = useTripViewActions()
+const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null), aiOpen = ref(false)
 const desktopSafeInsets = computed(() => ({ top: 84, right: aiOpen.value ? 392 : 28, bottom: 24, left: 380 }))
-
-function askDeleteDay(d: DayPlan) {
-  pendingDeleteDay.value = { id: d.id, dayIndex: d.dayIndex, title: d.title, count: d.waypoints.length }
-}
-
-function confirmDeleteDay() {
-  if (!pendingDeleteDay.value) return
-  store.removeDay(pendingDeleteDay.value.id)
-  pendingDeleteDay.value = null
-}
-
-function selectAndFocus(id: string) {
-  store.state.selectedWaypointId = id
-  mapRef.value?.focusWaypoint(id)
-}
-
-async function handleDropPin(p: { lng: number; lat: number; name?: string; address?: string }) {
-  const name = p.name || `地图标点 ${activeWaypoints.value.length + 1}`
-  await store.addWaypoint({
-    name, iconKey: inferGtaIcon(name), lng: p.lng, lat: p.lat,
-    address: p.address || `${p.lng.toFixed(4)}, ${p.lat.toFixed(4)}`,
-    note: '长按地图添加的坐标点', timeConstraint: { type: 'none' }, checkedIn: false
-  }, false)
-}
-
-async function handleQuickAdd() {
-  const name = newPlaceName.value.trim()
-  if (!name) return
-  const ok = await store.addWaypoint({
-    name, iconKey: inferGtaIcon(name),
-    lng: Number.NaN, lat: Number.NaN,
-    note: '手动添加坐标点', timeConstraint: { type: 'none' }, checkedIn: false
-  }, true)
-  if (ok) newPlaceName.value = ''
-}
+const selectAndFocus = (id: string) => { store.state.selectedWaypointId = id; mapRef.value?.focusWaypoint(id) }
 </script>
 
 <style scoped>
@@ -214,14 +125,14 @@ async function handleQuickAdd() {
 .brand-tag{display:inline-flex;align-items:center;gap:7px;padding-right:10px;border-right:1px solid var(--divider)}
 .brand-dot{width:10px;height:10px;border-radius:50%;background:var(--gta-gps);box-shadow:0 0 10px var(--gta-gps)}
 .brand-name{font-weight:800;letter-spacing:.9px;font-size:14px}
-.brand-city{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--badge-bg);border:1px solid var(--divider);color:var(--text-primary);cursor:pointer;transition:all .16s ease}
+.brand-city{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--badge-bg);border:1px solid var(--divider);color:var(--text-primary);cursor:pointer;transition:all .16s}
 .brand-city:hover{border-color:var(--gta-gps);background:rgba(168,85,247,.16)}
 .day-tabs{display:flex;align-items:center;gap:4px}
-.day-tab-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid transparent;transition:all .16s ease}
+.day-tab-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid transparent;transition:all .16s}
 .day-tab-wrap.active{background:var(--badge-bg);border-color:var(--glass-border)}
 .day-tab-wrap.active .day-tab{color:var(--text-primary)}
-.day-tab{padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .16s ease}
-.day-del-btn{width:18px;height:18px;margin-right:5px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all .14s ease}
+.day-tab{padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .16s}
+.day-del-btn{width:18px;height:18px;margin-right:5px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .day-del-btn:hover{background:rgba(244,63,94,.24);color:#FDA4AF}
 .day-tab.add-day{padding:6px 10px;border:1px dashed var(--divider)}
 .empty-day-box{padding:24px 14px;border-radius:18px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
@@ -233,7 +144,7 @@ async function handleQuickAdd() {
 .trip-title{font-size:16px;font-weight:700}
 .trip-date{font-size:11.5px;color:var(--text-muted);margin-top:2px}
 .waypoint-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding-right:4px}
-.wp-card{display:flex;align-items:flex-start;gap:10px;padding:11px;border-radius:18px;background:var(--badge-bg);border:1px solid var(--divider);cursor:pointer;transition:all .18s ease}
+.wp-card{display:flex;align-items:flex-start;gap:10px;padding:11px;border-radius:18px;background:var(--badge-bg);border:1px solid var(--divider);cursor:pointer;transition:all .18s}
 .wp-card:hover{border-color:var(--glass-border)}
 .wp-card.selected{border-color:var(--gta-gps);background:rgba(168,85,247,.14)}
 .wp-card.checked{border-color:rgba(52,211,153,.42)}
@@ -255,8 +166,6 @@ async function handleQuickAdd() {
 .mini-op.danger:hover{color:#FB7185}
 .checkin-btn{padding:6px 10px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid var(--glass-border);background:var(--glass-bg);color:var(--text-primary);cursor:pointer;flex-shrink:0}
 .checkin-btn.done{background:#10B981;border-color:#34D399;color:#052E16}
-.quick-add{display:flex;gap:8px}
-.wp-move-move{transition:transform .38s cubic-bezier(.22,1,.36,1)}
 .right-drawer{position:absolute;top:84px;right:16px;bottom:54px;width:360px;z-index:16;border-radius:26px;padding:16px}
 .slide-right-enter-active,.slide-right-leave-active{transition:all .26s cubic-bezier(.22,1,.36,1)}
 .slide-right-enter-from,.slide-right-leave-to{opacity:0;transform:translateX(28px)}

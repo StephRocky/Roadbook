@@ -24,6 +24,7 @@ export default defineConfig({
     minify: 'esbuild',
     cssMinify: true,
     sourcemap: false,
+    modulePreload: { polyfill: false },
     reportCompressedSize: true
   }
 })

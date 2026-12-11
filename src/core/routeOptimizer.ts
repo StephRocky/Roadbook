@@ -1,20 +1,10 @@
+import { haversineKm, totalRouteDistanceKm } from './geo'
 import type { TimeSlot, Waypoint } from './types'
+
+export { haversineKm, totalRouteDistanceKm }
 
 const SLOT_MIN: Record<TimeSlot, number> = { morning: 540, noon: 750, afternoon: 900, evening: 1110, night: 1230 }
 const SLOTS: TimeSlot[] = ['morning', 'noon', 'afternoon', 'evening', 'night']
-const RAD = Math.PI / 180
-
-export function haversineKm(a: { lng: number; lat: number }, b: { lng: number; lat: number }): number {
-  const dLat = (b.lat - a.lat) * RAD, dLng = (b.lng - a.lng) * RAD
-  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLng / 2) ** 2
-  return 12742 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s))
-}
-
-export function totalRouteDistanceKm(pts: Waypoint[]): number {
-  let sum = 0
-  for (let i = 0; i < pts.length - 1; i++) sum += haversineKm(pts[i], pts[i + 1])
-  return Number(sum.toFixed(2))
-}
 
 function parseMin(t?: string) {
   const m = t?.match(/^(\d{1,2}):(\d{2})$/)

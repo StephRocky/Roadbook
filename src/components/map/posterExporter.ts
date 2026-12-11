@@ -62,16 +62,33 @@ export async function generateMissionPosterDataUrl(opt: {
   rr(c, 56, 52, W - 112, 180, 32)
   c.fillStyle = glass; c.fill(); c.strokeStyle = stroke; c.lineWidth = 2; c.stroke()
 
+  const headInnerW = W - 112 - 80
   c.fillStyle = '#A855F7'; c.font = `800 22px ${SANS}`
-  c.fillText(`WAYPOINT // MISSION ROUTE MAP · ${trip.city.toUpperCase()}`, 96, 108)
+  c.fillText(`WAYPOINT // MISSION ROUTE MAP · ${trip.city.toUpperCase()}`, 96, 108, headInnerW)
   c.fillStyle = fg; c.font = `800 44px ${SANS}`
-  c.fillText(mode === 'single' ? `DAY ${activeDay.dayIndex} · ${activeDay.title}` : trip.title, 96, 166)
+  c.fillText(mode === 'single' ? `DAY ${activeDay.dayIndex} · ${activeDay.title}` : trip.title, 96, 166, headInnerW)
 
   const totalKm = days.reduce((s, d) => s + totalRouteDistanceKm(d.waypoints), 0).toFixed(1)
   const done = days.reduce((s, d) => s + d.waypoints.filter(w => w.checkedIn).length, 0)
-  const dateLbl = mode === 'single' ? activeDay.date : `${trip.days[0]?.date || ''} ~ ${trip.days[trip.days.length - 1]?.date || ''}`
-  c.fillStyle = fg2; c.font = `600 24px ${MONO}`
-  c.fillText(`${dateLbl}   |   ${pts} WAYPOINTS   |   ${totalKm} KM   |   CHECKED ${done}/${pts}`, 96, 208)
+  const firstDate = trip.days[0]?.date || ''
+  const lastDate = trip.days[trip.days.length - 1]?.date || ''
+  const dateLbl =
+    mode === 'single'
+      ? activeDay.date
+      : !lastDate || firstDate === lastDate
+        ? firstDate
+        : firstDate.slice(0, 4) === lastDate.slice(0, 4)
+          ? `${firstDate} ~ ${lastDate.slice(5)}`
+          : `${firstDate} ~ ${lastDate}`
+  const metaLine = `${dateLbl}  |  ${pts} WAYPOINTS  |  ${totalKm} KM  |  CHECKED ${done}/${pts}`
+  let metaSize = 22
+  c.fillStyle = fg2
+  c.font = `600 ${metaSize}px ${MONO}`
+  while (metaSize > 16 && c.measureText(metaLine).width > headInnerW) {
+    metaSize -= 1
+    c.font = `600 ${metaSize}px ${MONO}`
+  }
+  c.fillText(metaLine, 96, 208, headInnerW)
 
   const imgs = new Map<string, HTMLImageElement>()
   await Promise.all(
@@ -87,7 +104,7 @@ export async function generateMissionPosterDataUrl(opt: {
     c.fillStyle = dark ? 'rgba(168,85,247,.16)' : 'rgba(168,85,247,.12)'; c.fill()
     c.strokeStyle = 'rgba(168,85,247,.45)'; c.lineWidth = 2; c.stroke()
     c.fillStyle = dark ? '#E9D5FF' : '#6B21A8'; c.font = `800 26px ${MONO}`
-    c.fillText(`DAY 0${day.dayIndex} // ${day.date} · ${day.title}`, 88, y + 41)
+    c.fillText(`DAY 0${day.dayIndex} // ${day.date} · ${day.title}`, 88, y + 41, W - 112 - 220)
     c.textAlign = 'right'; c.fillText(`${totalRouteDistanceKm(day.waypoints)} KM`, W - 88, y + 41); c.textAlign = 'left'
     y += dayH
 

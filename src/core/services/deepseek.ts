@@ -9,7 +9,7 @@ export interface CopilotContext {
   currentDay: DayPlan
   settings: AppSettings
   onAddOrUpdateWaypoint: (wp: Omit<Waypoint, 'id'>) => void
-  onOptimizeCurrentDay: () => string
+  onOptimizeCurrentDay: () => Promise<string> | string
 }
 
 const ICONS = 'hotel,train,airport,subway,landmark,heritage,museum,nature,viewpoint,food,hotpot,snack,cafe,night,bar,show,shopping,market,photo,custom'.split(',')
@@ -134,7 +134,7 @@ export async function runDeepSeekCopilot(
         toolLogs.push(`已添加点位：${name}`)
         out = { ok: true, added: name }
       } else if (tc.function.name === 'optimize_current_route') {
-        const summary = ctx.onOptimizeCurrentDay()
+        const summary = await ctx.onOptimizeCurrentDay()
         toolLogs.push(`时空排线：${summary}`)
         out = { ok: true, summary }
       }
@@ -144,10 +144,10 @@ export async function runDeepSeekCopilot(
   return { reply: '已完成多步行程规划与坐标调度。', toolLogs }
 }
 
-function runLocalDemo(prompt: string, ctx: CopilotContext): { reply: string; toolLogs: string[] } {
+async function runLocalDemo(prompt: string, ctx: CopilotContext): Promise<{ reply: string; toolLogs: string[] }> {
   const toolLogs = ['[演示模式] 尚未配置 DeepSeek API Key，已启用本地指令预览']
   if (/优化|顺路|重排|最优/.test(prompt)) {
-    const summary = ctx.onOptimizeCurrentDay()
+    const summary = await ctx.onOptimizeCurrentDay()
     toolLogs.push(summary)
     return { reply: `已为你执行本地时空平衡重排！${summary}\n\n💡 提示：在「设置」填入 DeepSeek API Key 可解锁自由对话与高德 POI 自动检索。`, toolLogs }
   }

@@ -1,7 +1,7 @@
-let loaderMod: any = null
 let loaderPromise: Promise<any> | null = null
 let loadedKey = ''
 let loadedSec = ''
+let scriptEl: HTMLScriptElement | null = null
 
 export interface PoiResult {
   name: string
@@ -14,17 +14,15 @@ export function resetAmapLoader() {
   loaderPromise = null
   loadedKey = ''
   loadedSec = ''
-  try {
-    loaderMod?.reset?.()
-  } catch {
-    // ignore
-  }
+  scriptEl?.remove()
+  scriptEl = null
+  try { delete (window as any).AMap } catch { /* ignore */ }
 }
 
-export async function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
+export function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
   const key = apiKey.trim()
   const sec = securityCode.trim()
-  if (!key) throw new Error('未配置高德地图 JS API Key')
+  if (!key) return Promise.reject(new Error('未配置高德地图 JS API Key'))
   if (loaderPromise && loadedKey === key && loadedSec === sec) return loaderPromise
   if (loadedKey && (loadedKey !== key || loadedSec !== sec)) resetAmapLoader()
 
@@ -33,17 +31,30 @@ export async function loadAmapSdk(apiKey: string, securityCode: string): Promise
   if (sec) window._AMapSecurityConfig = { securityJsCode: sec }
   else delete window._AMapSecurityConfig
 
-  if (!loaderMod) {
-    const mod = await import('@amap/amap-jsapi-loader')
-    loaderMod = mod.default || mod
+  if (window.AMap) {
+    loaderPromise = Promise.resolve(window.AMap)
+    return loaderPromise
   }
 
-  loaderPromise = loaderMod
-    .load({ key, version: '2.0', plugins: ['AMap.PlaceSearch', 'AMap.Geocoder'] })
-    .catch((err: any) => {
+  loaderPromise = new Promise<any>((resolve, reject) => {
+    const cbName = `__amapInit_${Date.now()}`
+    const cleanup = () => { try { delete (window as any)[cbName] } catch { /* ignore */ } }
+    ;(window as any)[cbName] = () => {
+      cleanup()
+      if (window.AMap) resolve(window.AMap)
+      else { resetAmapLoader(); reject(new Error('高德地图 SDK 初始化失败')) }
+    }
+    const s = document.createElement('script')
+    s.async = true
+    s.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.PlaceSearch,AMap.Geocoder&callback=${cbName}`
+    s.onerror = () => {
+      cleanup()
       resetAmapLoader()
-      throw new Error(err?.message || '高德地图 SDK 加载失败，请检查 Key、安全密钥或域名白名单')
-    })
+      reject(new Error('高德地图 SDK 加载失败，请检查 Key、安全密钥或域名白名单'))
+    }
+    scriptEl = s
+    document.head.appendChild(s)
+  })
 
   return loaderPromise
 }

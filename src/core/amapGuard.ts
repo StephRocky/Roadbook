@@ -1,6 +1,14 @@
-import { isLosSantosCity } from './cityMapData'
 import { resolveCityCenter } from './cityPresets'
-import type { Trip } from './types'
+import type { Trip, Waypoint } from './types'
+
+export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
+  const c = (city || '').trim()
+  const isLsName = c.includes('洛圣都') || c.toLowerCase().includes('los santos')
+  if (!wps.length) return isLsName || !c
+  const ax = wps.reduce((s, w) => s + w.lng, 0) / wps.length
+  const ay = wps.reduce((s, w) => s + w.lat, 0) / wps.length
+  return ax > -119.5 && ax < -117.0 && ay > 33.2 && ay < 35.0
+}
 
 const FICTIONAL_CITY_RE =
   /洛圣都|los\s*santos|圣安地列斯|san\s*andreas|自由城|liberty\s*city|罪恶都市|vice\s*city|夜之城|night\s*city|哥谭|gotham|大都会|metropolis|瓦坎达|wakanda|霍格沃茨|hogwarts|艾泽拉斯|azeroth|提瓦特|璃月|蒙德|稻妻|匹诺康尼|赛博|虚构/i
