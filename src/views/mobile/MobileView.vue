@@ -62,8 +62,7 @@
             </div>
           </div>
           <div class="sheet-quick-btns" @click.stop @touchstart.stop>
-            <button class="liquid-pill primary sm" @click="$emit('open-add-waypoint')">+ 加点</button>
-            <button class="liquid-pill sm" @click="store.optimizeCurrentDay()">⚡ 排线</button>
+            <button class="liquid-pill primary sm" @click="store.optimizeCurrentDay()">⚡ 排线</button>
             <button class="liquid-pill sm" @click="$emit('open-markdown')">MD</button>
           </div>
         </div>
@@ -78,12 +77,16 @@
         @touchend="onListEnd"
         @touchcancel="onListEnd"
       >
+        <form class="m-quick-add" @submit.prevent="handleQuickAdd" @touchstart.stop>
+          <input v-model="newPlaceName" class="liquid-input" placeholder="输入地点名快加，左滑卡片可编辑…" />
+          <button type="submit" class="liquid-btn accent">+</button>
+        </form>
         <div v-if="!activeWaypoints.length" class="m-empty">
-          <span>当前日程为空，点击「+ 加点」或长按地图点亮地点</span>
-          <button class="liquid-pill primary sm" @click="$emit('open-add-waypoint')">+ 新增第一个地点</button>
+          <span>当前日程为空，输入地点名或长按地图空白处点亮地点</span>
         </div>
         <div v-else class="gesture-tip">右滑卡片快捷打卡 · 左滑编辑/换标/移除 · 长按地图空白加点</div>
 
+        <TransitionGroup name="wp-move" tag="div" class="m-list-items">
         <div v-for="(wp, idx) in activeWaypoints" :key="wp.id" class="m-swipe-wrap">
           <div class="swipe-bg-left" :class="{ armed: (rowOffsets[wp.id] ?? 0) >= SWIPE_CHECKIN }">
             <span>{{ wp.checkedIn ? '↺ 取消打卡' : '✓ 抵达打卡' }}</span>
@@ -120,6 +123,7 @@
             </button>
           </div>
         </div>
+        </TransitionGroup>
       </div>
     </section>
 
@@ -173,6 +177,7 @@ const SWIPE_OPEN_X = -144
 const store = useTripStore()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null)
 const listScrollRef = ref<HTMLElement | null>(null)
+const newPlaceName = ref('')
 const activeWaypoints = computed(() => store.activeDay.value?.waypoints || [])
 const haptic = (ms = 12) => { try { navigator?.vibrate?.(ms) } catch {} }
 
@@ -310,6 +315,16 @@ async function handleDropPin(p: { lng: number; lat: number; name?: string; addre
   }, false)
 }
 
+async function handleQuickAdd() {
+  const name = newPlaceName.value.trim()
+  if (!name) return
+  newPlaceName.value = ''
+  await store.addWaypoint({
+    name, iconKey: inferGtaIcon(name), lng: Number.NaN, lat: Number.NaN,
+    note: '手动添加坐标点', timeConstraint: { type: 'none' }, checkedIn: false
+  }, true)
+}
+
 const mobileAiOpen = ref(false), isAiDragging = ref(false), aiDragY = ref(0)
 let aiStartY = 0
 const closeAiModal = () => { mobileAiOpen.value = false; aiDragY.value = 0; isAiDragging.value = false }
@@ -353,6 +368,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .liquid-pill.sm{padding:6px 11px;font-size:12px}
 .gesture-tip{font-size:10.5px;color:var(--text-muted);text-align:center;padding:2px 0 4px}
 .m-list{flex:1;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+.m-quick-add{display:flex;gap:6px;flex-shrink:0}
+.m-list-items{display:flex;flex-direction:column;gap:8px}
+.wp-move-move{transition:transform .38s cubic-bezier(.22,1,.36,1)}
 .m-swipe-wrap{position:relative;border-radius:16px;overflow:hidden;flex-shrink:0}
 .swipe-bg-left{position:absolute;inset:0;background:linear-gradient(90deg,rgba(16,185,129,.28),rgba(16,185,129,.08));display:flex;align-items:center;padding-left:16px;font-size:12.5px;font-weight:800;color:#6EE7B7;transition:background .16s ease}
 .swipe-bg-left.armed{background:linear-gradient(90deg,rgba(16,185,129,.78),rgba(5,150,105,.48));color:#fff}

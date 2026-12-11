@@ -1,5 +1,6 @@
 import { computed, reactive, watch } from 'vue'
-import { resolveCityCenter } from './cityPresets'
+import { isLosSantosCity } from './cityMapData'
+import { CITY_PRESETS, resolveCityCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { exportTripToMarkdown, parseMarkdownToTrip } from './markdownParser'
 import { optimizeDayWaypoints, totalRouteDistanceKm } from './routeOptimizer'
@@ -160,7 +161,8 @@ export function useTripStore() {
     if (!day) return
     let { lng, lat, address = '' } = partial
     const needGeo = autoGeocode || !Number.isFinite(lng) || !Number.isFinite(lat)
-    if (needGeo && state.settings.amapKey.trim()) {
+    const inLosSantos = isLosSantosCity(state.trip.city, day.waypoints)
+    if (needGeo && !inLosSantos && state.settings.amapKey.trim()) {
       const poi = await searchAmapPoi(partial.name, state.trip.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
       if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = poi.address }
     }
@@ -193,7 +195,9 @@ export function useTripStore() {
   async function createBlankCityTrip(cityName: string, daysCount = 1, customTitle?: string) {
     const city = cityName.trim() || '厦门'
     let center = resolveCityCenter(city)
-    if (state.settings.amapKey.trim()) {
+    const clean = city.replace(/市$/, '')
+    const isPreset = CITY_PRESETS.some((c) => c.name === clean || clean.includes(c.name) || c.name.includes(clean))
+    if (!isPreset && !isLosSantosCity(city, []) && state.settings.amapKey.trim()) {
       const poi = await searchAmapPoi(city, city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
       if (poi) center = { lng: poi.lng, lat: poi.lat }
     }
@@ -235,11 +239,14 @@ export function useTripStore() {
   function optimizeCurrentDay(): string {
     const day = activeDay.value
     if (!day) return '无有效行程'
+    const beforeOrder = day.waypoints.map((w) => w.id).join(',')
     const res = optimizeDayWaypoints(day.waypoints)
-    day.waypoints = res.optimized
+    day.waypoints = [...res.optimized]
+    const afterOrder = day.waypoints.map((w) => w.id).join(',')
     state.replayTick++
-    showToast(res.summary)
-    return res.summary
+    const msg = beforeOrder !== afterOrder ? `行程顺序已重排 · ${res.summary}` : `当前已是较优顺序 · ${res.summary}`
+    showToast(msg)
+    return msg
   }
 
   const triggerReplay = () => { state.replayTick++; showToast('正在重播坐标点亮动画') }
@@ -252,9 +259,10 @@ export function useTripStore() {
     state.selectedWaypointId = null
     state.replayTick++
     showToast(`已导入「${parsed.title}」(${parsed.days.length} 天)`)
-    if (state.settings.amapKey.trim()) {
+    const allParsedWps = parsed.days.flatMap((d) => d.waypoints)
+    if (state.settings.amapKey.trim() && !isLosSantosCity(parsed.city, allParsedWps)) {
       const coordLines = md.split(/\r?\n/).filter((l) => /\(-?\d+\.\d+\s*,\s*-?\d+\.\d+\)/.test(l))
-      const missing = parsed.days.flatMap((d) => d.waypoints).filter((w) => !coordLines.some((l) => l.includes(w.name)))
+      const missing = allParsedWps.filter((w) => !coordLines.some((l) => l.includes(w.name)))
       if (missing.length) {
         Promise.all(
           missing.map(async (w) => {

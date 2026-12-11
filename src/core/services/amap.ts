@@ -56,24 +56,31 @@ export async function searchAmapPoi(
 ): Promise<PoiResult | null> {
   if (!apiKey.trim()) return null
   const AMap = await loadAmapSdk(apiKey, securityCode)
-  return new Promise((resolve) => {
-    new AMap.PlaceSearch({ city: city || '全国', pageSize: 3, citylimit: false }).search(
-      keyword,
-      (status: string, result: any) => {
-        const top = status === 'complete' ? result?.poiList?.pois?.[0] : null
-        resolve(
-          top
-            ? {
-                name: top.name || keyword,
-                lng: Number(top.location.lng),
-                lat: Number(top.location.lat),
-                address: top.address || top.cityname || ''
-              }
-            : null
-        )
-      }
-    )
-  })
+  const runSearch = (citylimit: boolean) =>
+    new Promise<PoiResult | null>((resolve) => {
+      new AMap.PlaceSearch({ city: city || '全国', pageSize: 3, citylimit }).search(
+        keyword,
+        (status: string, result: any) => {
+          const top = status === 'complete' ? result?.poiList?.pois?.[0] : null
+          resolve(
+            top
+              ? {
+                  name: top.name || keyword,
+                  lng: Number(top.location.lng),
+                  lat: Number(top.location.lat),
+                  address: top.address || top.cityname || ''
+                }
+              : null
+          )
+        }
+      )
+    })
+  const hasCity = !!city && city !== '全国'
+  if (hasCity) {
+    const local = await runSearch(true)
+    if (local) return local
+  }
+  return runSearch(false)
 }
 
 export async function reverseGeocodeAmap(

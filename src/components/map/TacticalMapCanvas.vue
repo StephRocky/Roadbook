@@ -103,7 +103,7 @@
     </div>
 
     <div v-if="!waypoints.length" class="empty-map-hint liquid-glass" :style="popoverStyle">
-      <span>🗺 {{ cityMap.cityName }}空白画布 · 点击「+ 新增地点」或长按地图任意处点亮第一个坐标</span>
+      <span>🗺 {{ cityMap.cityName }}空白画布 · 输入地点名回车快加，或长按地图任意处点亮第一个坐标</span>
     </div>
 
     <transition name="pop">

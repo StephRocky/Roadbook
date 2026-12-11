@@ -15,7 +15,7 @@
           <div class="name-row">
             <input v-model="name" required autofocus class="liquid-input" placeholder="如：沙坡尾艺术西区 / 鼓浪屿三丘田码头" @input="onNameInput" />
             <button
-              v-if="hasAmapKey"
+              v-if="hasAmapKey && !isLosSantos"
               type="button"
               class="liquid-btn accent"
               :disabled="geoLoading || !name.trim()"
@@ -112,6 +112,7 @@
 import { computed, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { GTA_ICON_LIST, inferGtaIcon } from '@/assets/gta-icons/icons'
+import { isLosSantosCity } from '@/core/cityMapData'
 import { searchAmapPoi } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, TimeConstraint, TimeSlot, Waypoint } from '@/core/types'
@@ -122,6 +123,7 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void }>()
 const store = useTripStore()
 const isEdit = computed(() => !!props.waypoint)
 const hasAmapKey = computed(() => !!store.state.settings.amapKey.trim())
+const isLosSantos = computed(() => isLosSantosCity(store.state.trip.city, store.activeDay.value?.waypoints || []))
 
 const SLOT_LABELS: Record<TimeSlot, string> = {
   morning: '上午',

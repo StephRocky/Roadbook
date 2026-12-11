@@ -60,11 +60,10 @@
         <button class="liquid-btn" @click="$emit('open-markdown')">MD 导入/导出</button>
       </div>
 
-      <div class="waypoint-list">
-        <div v-if="!activeWaypoints.length" class="empty-day-box">
+      <TransitionGroup name="wp-move" tag="div" class="waypoint-list">
+        <div v-if="!activeWaypoints.length" key="empty-day" class="empty-day-box">
           <div class="empty-title">当前日程还是空白</div>
-          <div class="empty-sub">点击下方按钮填写地点，或长按右侧地图任意位置直接点亮坐标</div>
-          <button class="liquid-pill primary" @click="$emit('open-add-waypoint')">+ 新增第一个地点</button>
+          <div class="empty-sub">在下方输入地点名回车快加，或长按右侧地图任意位置直接点亮坐标</div>
         </div>
         <div
           v-for="(wp, idx) in activeWaypoints"
@@ -79,7 +78,7 @@
 
           <div class="wp-body">
             <div class="wp-title-row">
-              <span class="wp-index mono">0{{ idx + 1 }}</span>
+              <span class="wp-index mono">{{ String(idx + 1).padStart(2, '0') }}</span>
               <span class="wp-name">{{ wp.name }}</span>
             </div>
             <div class="wp-meta">
@@ -104,12 +103,11 @@
             @click.stop="store.toggleCheckIn(wp.id)"
           >{{ wp.checkedIn ? '✓' : '打卡' }}</button>
         </div>
-      </div>
+      </TransitionGroup>
 
       <form class="quick-add" @submit.prevent="handleQuickAdd">
-        <input v-model="newPlaceName" class="liquid-input" placeholder="输入地点名回车快加…" />
+        <input v-model="newPlaceName" class="liquid-input" placeholder="输入地点名回车快加，添加后可在列表中按需编辑…" />
         <button type="submit" class="liquid-btn accent" title="快速添加">+</button>
-        <button type="button" class="liquid-btn" title="打开完整表单新增地点" @click="$emit('open-add-waypoint')">表单</button>
       </form>
     </aside>
 
@@ -218,6 +216,7 @@ async function handleQuickAdd() {
 .checkin-btn{padding:6px 10px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid var(--glass-border);background:var(--glass-bg);color:var(--text-primary);cursor:pointer;flex-shrink:0}
 .checkin-btn.done{background:#10B981;border-color:#34D399;color:#052E16}
 .quick-add{display:flex;gap:8px}
+.wp-move-move{transition:transform .38s cubic-bezier(.22,1,.36,1)}
 .right-drawer{position:absolute;top:84px;right:16px;bottom:54px;width:360px;z-index:16;border-radius:26px;padding:16px}
 .slide-right-enter-active,.slide-right-leave-active{transition:all .26s cubic-bezier(.22,1,.36,1)}
 .slide-right-enter-from,.slide-right-leave-to{opacity:0;transform:translateX(28px)}
