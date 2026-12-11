@@ -1,9 +1,12 @@
 <template>
-  <div class="modal-backdrop" @click.self="handleClose">
+  <div class="modal-backdrop" @mousedown.self="$emit('close')">
     <div class="modal-card liquid-glass-elevated">
       <div class="modal-head">
-        <div><h3>引擎与 API 设置（纯前端本地配置）</h3><p class="sub">无账号、不上传任何后端，密钥仅保存在当前浏览器</p></div>
-        <button class="liquid-btn" @click="handleClose">完成</button>
+        <div><h3>引擎与 API 设置（纯前端本地配置）</h3><p class="sub">无账号、不上传任何后端，输入密钥后请点击右上角「完成」保存</p></div>
+        <div class="head-actions">
+          <button type="button" class="liquid-btn" @click="$emit('close')">取消</button>
+          <button type="button" class="liquid-pill primary" @click="handleSave">完成</button>
+        </div>
       </div>
       <div class="form-scroll">
         <div class="section-label">1. DeepSeek AI 对话接口</div>
@@ -116,7 +119,7 @@ const draft = reactive({
 })
 const hadAmapKey = !!store.state.settings.amapKey.trim()
 const prevAmapSig = `${store.state.settings.amapKey.trim()}|${store.state.settings.amapSecurityCode.trim()}`
-const showGuide = ref(!hadAmapKey)
+const showGuide = ref(false)
 
 function commitDraft() {
   const nextKey = draft.amapKey.trim()
@@ -143,14 +146,19 @@ function onClearKeys() {
   store.clearSensitiveKeys()
 }
 
-function handleClose() {
+function handleSave() {
   const nextKey = draft.amapKey.trim()
   const keyChanged = `${nextKey}|${draft.amapSecurityCode.trim()}` !== prevAmapSig
   commitDraft()
-  if (nextKey && (!hadAmapKey || keyChanged) && store.state.settings.mapMode === 'tactical') {
+  if (!nextKey && store.state.settings.mapMode === 'amap') {
+    store.setMapMode('tactical')
+    store.showToast('高德 Key 为空，已保存设置并切回离线战术图')
+  } else if (nextKey && (!hadAmapKey || keyChanged) && store.state.settings.mapMode === 'tactical') {
     if (store.setMapMode('amap')) {
       store.showToast('已保存高德 Key，已切换至高德城市详图（离线示例行程已独立保留）')
     }
+  } else {
+    store.showToast('设置已保存')
   }
   emit('close')
 }
@@ -186,6 +194,7 @@ function downloadGuideMd() {
 </script>
 <style scoped>
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.head-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .modal-head h3{font-size:17px;font-weight:700}
 .sub{font-size:12px;color:var(--text-secondary);margin-top:3px}
 .form-scroll{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px}

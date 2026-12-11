@@ -195,7 +195,7 @@ const cityMap = computed(() => buildCityVectorMap(props.cityName || '洛圣都',
 
 const amapError = ref(''), amapReady = ref(false), amapZoom = ref(12), amapRotation = ref(0)
 const amapProjectedPoints = shallowRef<ProjectedPoint[]>([])
-let amapInstance: any = null, amapRafId: number | null = null, amapRafUntil = 0, amapLock = false, amapSig = ''
+let amapInstance: any = null, amapRafId: number | null = null, amapRafUntil = 0, amapLock = false, amapSig = '', amapInitSeq = 0
 
 const tacScale = ref(1), tacTx = ref(0), tacTy = ref(0), tacRotation = ref(0), isInteracting = ref(false)
 let inertiaRafId: number | null = null, drawRafId: number | null = null
@@ -580,11 +580,16 @@ defineExpose({ zoomIn, zoomOut, fitRouteBounds, resetRotation, focusWaypoint })
 
 async function initAmap() {
   if (effectiveMapMode.value !== 'amap' || !props.amapKey.trim() || !amapContainer.value) return
+  const seq = ++amapInitSeq
+  if (amapRafId !== null) { cancelAnimationFrame(amapRafId); amapRafId = null }
+  amapLock = false
+  isInteracting.value = false
   amapError.value = ''
   const sig = `${props.amapKey.trim()}|${props.amapSecurityCode.trim()}`
-  if (amapInstance && amapSig && amapSig !== sig) { amapInstance.destroy(); amapInstance = null; amapReady.value = false }
+  if (amapInstance && amapSig && amapSig !== sig) { amapInstance.destroy(); amapInstance = null; amapReady.value = false; amapProjectedPoints.value = [] }
   try {
     const AMap = await loadAmapSdk(props.amapKey, props.amapSecurityCode)
+    if (seq !== amapInitSeq || !amapContainer.value || effectiveMapMode.value !== 'amap') return
     amapSig = sig
     const c = props.waypoints[0] || { lng: cityMap.value.bounds.centerLng, lat: cityMap.value.bounds.centerLat }
     const rawStyle = props.amapStyleId?.trim() || ''
