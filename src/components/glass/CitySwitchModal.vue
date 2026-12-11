@@ -109,7 +109,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
-import { CITY_PRESETS } from '@/core/cityPresets'
+import { searchCityPresets } from '@/core/cityPresets'
 import { countChars, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { CityCandidate } from '@/core/services/amap'
@@ -162,8 +162,7 @@ async function searchCities() {
       const { searchAmapCityCandidates } = await import('@/core/services/amap')
       list = await searchAmapCityCandidates(q, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxCityCandidates)
     } else {
-      list = CITY_PRESETS
-        .filter(c => c.name.includes(q) || c.city.includes(q) || c.province.includes(q))
+      list = searchCityPresets(q, SECURITY_CONFIG.limits.maxCityCandidates)
         .map(c => ({ name: c.city, province: c.province, city: c.city, district: '', fullPath: c.province === c.city ? c.city : `${c.province} · ${c.city}`, lng: c.lng, lat: c.lat }))
     }
     if (seq !== searchSeq) return

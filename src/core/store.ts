@@ -1,6 +1,6 @@
 import { computed, reactive, watch } from 'vue'
 import { createDefaultAmapTrip, isAmapValidCoord, isFictionalCityName, isLosSantosCity, validateTripStaticForAmap } from './amapGuard'
-import { CITY_PRESETS, resolveCityCenter } from './cityPresets'
+import { findCityPreset, resolveCityCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { totalRouteDistanceKm } from './geo'
 import {
@@ -250,12 +250,34 @@ export function useTripStore() {
     const titleCheck = validateField(customTitle || '', 'tripTitle', { required: false })
     if (!titleCheck.ok) { showToast(titleCheck.error); return false }
 
-    if (state.settings.mapMode === 'amap' && isFictionalCityName(city)) { showToast(`高德底图仅支持真实城市，已拦截虚构城市「${city}」`); return false }
-    let center = explicitCenter && isAmapValidCoord(explicitCenter.lng, explicitCenter.lat) ? explicitCenter : resolveCityCenter(city)
-    const clean = city.replace(/市$/, '')
-    if (!explicitCenter && !CITY_PRESETS.some(c => c.name === clean || clean.includes(c.name) || c.name.includes(clean)) && !isLosSantosCity(city, []) && state.settings.amapKey.trim()) {
-      const poi = await (await loadAmap()).searchAmapPoi(city, city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
-      if (poi && isAmapValidCoord(poi.lng, poi.lat)) center = { lng: poi.lng, lat: poi.lat }
+    const isAmap = state.settings.mapMode === 'amap'
+    if (isAmap && isFictionalCityName(city)) { showToast(`高德底图仅支持真实城市，已拦截虚构城市「${city}」`); return false }
+    if (isAmap && explicitCenter && !isAmapValidCoord(explicitCenter.lng, explicitCenter.lat)) {
+      showToast('高德底图仅支持中国境内合法坐标，已拦截越界城市中心')
+      return false
+    }
+    const preset = findCityPreset(city)
+    let center = explicitCenter && isAmapValidCoord(explicitCenter.lng, explicitCenter.lat) ? explicitCenter : (preset ? { lng: preset.lng, lat: preset.lat } : resolveCityCenter(city))
+    if (!explicitCenter && !preset && !isLosSantosCity(city, [])) {
+      let resolvedOnline = false
+      if (state.settings.amapKey.trim()) {
+        const amapSvc = await loadAmap()
+        const cands = await amapSvc.searchAmapCityCandidates(city, state.settings.amapKey, state.settings.amapSecurityCode, 1).catch(() => [])
+        if (cands[0] && isAmapValidCoord(cands[0].lng, cands[0].lat)) {
+          center = { lng: cands[0].lng, lat: cands[0].lat }
+          resolvedOnline = true
+        } else {
+          const poi = await amapSvc.searchAmapPoi(city, city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+          if (poi && isAmapValidCoord(poi.lng, poi.lat)) {
+            center = { lng: poi.lng, lat: poi.lat }
+            resolvedOnline = true
+          }
+        }
+      }
+      if (isAmap && !resolvedOnline) {
+        showToast(`高德底图未识别到真实城市「${city}」，请从搜索候选选择或切回离线模拟地图`)
+        return false
+      }
     }
     const baseIso = startDate && isValidIsoDate(startDate) ? startDate : fmtIso(new Date())
     const clampedDays = Math.max(
