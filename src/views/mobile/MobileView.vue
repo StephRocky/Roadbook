@@ -13,11 +13,14 @@
       :city-name="store.state.trip.city"
       :city-center="store.state.trip.center"
       :safe-insets="mapSafeInsets"
+      :picking-label="pickingLabel"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
       @toggle-checkin="store.toggleCheckIn"
       @open-icon-picker="id => $emit('open-icon-picker', id)"
       @edit-waypoint="id => $emit('open-edit-waypoint', id)"
       @drop-pin="handleDropPin"
+      @pick-coord="p => $emit('pick-coord', p)"
+      @cancel-pick="$emit('cancel-pick')"
     />
 
     <header class="mobile-top-island liquid-glass">
@@ -159,6 +162,8 @@ import { useTripStore } from '@/core/store'
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 
+defineProps<{ pickingLabel?: string | null }>()
+
 const emit = defineEmits<{
   (e: 'open-settings'): void
   (e: 'open-markdown'): void
@@ -167,6 +172,8 @@ const emit = defineEmits<{
   (e: 'open-add-waypoint'): void
   (e: 'open-edit-waypoint', waypointId: string): void
   (e: 'open-city-switch'): void
+  (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void
+  (e: 'cancel-pick'): void
 }>()
 
 type Stage = 'collapsed' | 'half' | 'expanded'
@@ -318,11 +325,11 @@ async function handleDropPin(p: { lng: number; lat: number; name?: string; addre
 async function handleQuickAdd() {
   const name = newPlaceName.value.trim()
   if (!name) return
-  newPlaceName.value = ''
-  await store.addWaypoint({
+  const ok = await store.addWaypoint({
     name, iconKey: inferGtaIcon(name), lng: Number.NaN, lat: Number.NaN,
     note: '手动添加坐标点', timeConstraint: { type: 'none' }, checkedIn: false
   }, true)
+  if (ok) newPlaceName.value = ''
 }
 
 const mobileAiOpen = ref(false), isAiDragging = ref(false), aiDragY = ref(0)

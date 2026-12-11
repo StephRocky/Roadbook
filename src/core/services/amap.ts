@@ -48,29 +48,30 @@ export async function loadAmapSdk(apiKey: string, securityCode: string): Promise
   return loaderPromise
 }
 
-export async function searchAmapPoi(
+export async function searchAmapPoiCandidates(
   keyword: string,
   city: string,
   apiKey: string,
-  securityCode: string
-): Promise<PoiResult | null> {
-  if (!apiKey.trim()) return null
+  securityCode: string,
+  limit = 5
+): Promise<PoiResult[]> {
+  if (!apiKey.trim() || !keyword.trim()) return []
   const AMap = await loadAmapSdk(apiKey, securityCode)
   const runSearch = (citylimit: boolean) =>
-    new Promise<PoiResult | null>((resolve) => {
-      new AMap.PlaceSearch({ city: city || '全国', pageSize: 3, citylimit }).search(
+    new Promise<PoiResult[]>((resolve) => {
+      new AMap.PlaceSearch({ city: city || '全国', pageSize: Math.max(1, Math.min(10, limit)), citylimit }).search(
         keyword,
         (status: string, result: any) => {
-          const top = status === 'complete' ? result?.poiList?.pois?.[0] : null
+          const pois = status === 'complete' && Array.isArray(result?.poiList?.pois) ? result.poiList.pois : []
           resolve(
-            top
-              ? {
-                  name: top.name || keyword,
-                  lng: Number(top.location.lng),
-                  lat: Number(top.location.lat),
-                  address: top.address || top.cityname || ''
-                }
-              : null
+            pois
+              .filter((p: any) => p?.location)
+              .map((p: any) => ({
+                name: p.name || keyword,
+                lng: Number(p.location.lng),
+                lat: Number(p.location.lat),
+                address: p.address || p.cityname || p.adname || ''
+              }))
           )
         }
       )
@@ -78,9 +79,19 @@ export async function searchAmapPoi(
   const hasCity = !!city && city !== '全国'
   if (hasCity) {
     const local = await runSearch(true)
-    if (local) return local
+    if (local.length) return local
   }
   return runSearch(false)
+}
+
+export async function searchAmapPoi(
+  keyword: string,
+  city: string,
+  apiKey: string,
+  securityCode: string
+): Promise<PoiResult | null> {
+  const list = await searchAmapPoiCandidates(keyword, city, apiKey, securityCode, 1)
+  return list[0] || null
 }
 
 export async function reverseGeocodeAmap(

@@ -23,8 +23,8 @@
           <span class="status-pill" :class="{ ok: !!draft.amapKey.trim() }">
             {{ draft.amapKey.trim() ? '✓ 已检测到高德 Key' : '未配置高德 Key（当前使用离线矢量图）' }}
           </span>
-          <span v-if="isViewingLosSantos" class="status-note">
-            当前为洛圣都虚构演示地图，固定使用 10× 离线矢量底图；切至真实城市将自动启用高德底图
+          <span class="status-note">
+            {{ store.state.settings.mapMode === 'amap' ? '高德底图与离线底图行程已独立隔离，仅允许真实合法地址' : '离线底图独立存储（含洛圣都示例），切至高德底图将启用真实城市行程' }}
           </span>
         </div>
         <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="draft.amapKey" autocomplete="off" class="liquid-input" placeholder="填入并点击「完成」后将自动切换为高德城市详图" /></label>
@@ -99,9 +99,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { AMAP_CONSOLE_URL, AMAP_STYLE_STUDIO_URL, TACTICAL_AMAP_PALETTE, buildAmapTacticalGuideMarkdown } from '@/core/amapGtaGuide'
-import { isLosSantosCity } from '@/core/cityMapData'
 import { resetAmapLoader } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 
@@ -118,9 +117,6 @@ const draft = reactive({
 const hadAmapKey = !!store.state.settings.amapKey.trim()
 const prevAmapSig = `${store.state.settings.amapKey.trim()}|${store.state.settings.amapSecurityCode.trim()}`
 const showGuide = ref(!hadAmapKey)
-const isViewingLosSantos = computed(() =>
-  isLosSantosCity(store.state.trip.city, store.activeDay.value?.waypoints || [])
-)
 
 function commitDraft() {
   const nextKey = draft.amapKey.trim()
@@ -152,12 +148,9 @@ function handleClose() {
   const keyChanged = `${nextKey}|${draft.amapSecurityCode.trim()}` !== prevAmapSig
   commitDraft()
   if (nextKey && (!hadAmapKey || keyChanged) && store.state.settings.mapMode === 'tactical') {
-    store.state.settings.mapMode = 'amap'
-    store.showToast(
-      isViewingLosSantos.value
-        ? '已保存高德 Key（洛圣都演示路线使用专属离线图，切换真实城市将自动启用高德底图）'
-        : '已检测到高德 Key，自动切换为高德城市详图'
-    )
+    if (store.setMapMode('amap')) {
+      store.showToast('已保存高德 Key，已切换至高德城市详图（离线示例行程已独立保留）')
+    }
   }
   emit('close')
 }

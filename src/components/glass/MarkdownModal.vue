@@ -21,11 +21,14 @@
         <button class="liquid-btn" @click="downloadMd">下载行程 .md</button>
         <label class="liquid-btn file-label">上传 .md<input type="file" accept=".md,.txt" hidden @change="onUpload" /></label>
       </div>
-      <textarea v-model="mdText" class="liquid-textarea mono md-editor" rows="12" spellcheck="false" placeholder="粘贴 AI 生成的 Markdown 行程文本（可直接整段复制代码块）…" />
+      <textarea v-model="mdText" class="liquid-textarea mono md-editor" rows="12" spellcheck="false" placeholder="粘贴 AI 生成的 Markdown 行程文本（可直接整段复制代码块）…" @input="importError = ''" />
+      <div v-if="importError" class="import-error">{{ importError }}</div>
       <div class="footer-row">
         <button class="liquid-btn" @click="copyMd">复制 Markdown</button>
-        <button class="liquid-btn" @click="pasteAndImport">粘贴剪贴板并导入</button>
-        <button class="liquid-pill primary" @click="applyImport">解析并点亮地图</button>
+        <button class="liquid-btn" :disabled="importing" @click="pasteAndImport">粘贴剪贴板并导入</button>
+        <button class="liquid-pill primary" :disabled="importing" @click="applyImport">
+          {{ importing ? '正在校验真实地址…' : '解析并点亮地图' }}
+        </button>
       </div>
     </div>
   </div>
@@ -35,7 +38,11 @@ import { ref } from 'vue'
 import { getBlankMarkdownTemplate } from '@/core/markdownParser'
 import { useTripStore } from '@/core/store'
 const emit = defineEmits<{ (e: 'close'): void }>()
-const store = useTripStore(), mdText = ref(store.exportMarkdown())
+const store = useTripStore()
+const mdText = ref(store.exportMarkdown())
+const importing = ref(false)
+const importError = ref('')
+
 const copyMd = () => { navigator.clipboard?.writeText(mdText.value); store.showToast('已复制 Markdown 日程文本') }
 function saveFile(content: string, filename: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
@@ -54,16 +61,29 @@ async function downloadSkill() {
 }
 function onUpload(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return
+  importError.value = ''
   const r = new FileReader(); r.onload = () => { mdText.value = String(r.result || '') }; r.readAsText(f, 'utf-8')
 }
 async function pasteAndImport() {
   try {
     const t = await navigator.clipboard.readText()
     if (!t.trim()) return store.showToast('剪贴板为空')
-    mdText.value = t; applyImport()
+    mdText.value = t
+    await applyImport()
   } catch { store.showToast('浏览器未授权读取剪贴板，请手动 Ctrl/Cmd+V 粘贴') }
 }
-const applyImport = () => { store.importMarkdown(mdText.value); emit('close') }
+async function applyImport() {
+  if (importing.value) return
+  importing.value = true
+  importError.value = ''
+  try {
+    const res = await store.importMarkdown(mdText.value)
+    if (res.ok) emit('close')
+    else importError.value = res.error || '导入校验未通过'
+  } finally {
+    importing.value = false
+  }
+}
 </script>
 <style scoped>
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
@@ -74,6 +94,7 @@ const applyImport = () => { store.importMarkdown(mdText.value); emit('close') }
 .skill-tag{padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800;background:#A855F7;color:#fff;flex-shrink:0}
 .skill-acts,.toolbar{display:flex;flex-wrap:wrap;gap:8px}
 .md-editor{min-height:220px;resize:vertical;line-height:1.55;font-size:12px}
+.import-error{padding:9px 12px;border-radius:12px;background:rgba(244,63,94,.16);border:1px solid rgba(244,63,94,.42);color:#FDA4AF;font-size:12px;line-height:1.5}
 .footer-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .file-label{cursor:pointer}
 </style>

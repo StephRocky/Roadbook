@@ -4,7 +4,7 @@
       <div class="modal-head">
         <div>
           <h3>{{ isEdit ? '编辑地点信息' : '新增行程地点' }}</h3>
-          <p class="sub">当前城市：{{ store.state.trip.city }} · 填写后立即在地图点亮坐标</p>
+          <p class="sub">当前城市：{{ store.state.trip.city }} · 位置不准时可从候选列表选点或直接在地图点选</p>
         </div>
         <button type="button" class="liquid-btn" @click="$emit('close')">取消</button>
       </div>
@@ -21,10 +21,38 @@
               :disabled="geoLoading || !name.trim()"
               @click="lookupCoord"
             >
-              {{ geoLoading ? '检索中…' : '🔍 查坐标' }}
+              {{ geoLoading ? '检索中…' : '🔍 查候选' }}
+            </button>
+            <button type="button" class="liquid-btn" title="隐藏弹窗并在地图上直接点击选点" @click="requestMapPick">
+              📍 地图选点
             </button>
           </div>
         </label>
+
+        <div v-if="candidates.length" class="poi-candidates">
+          <div class="cand-head">
+            <span>匹配到 {{ candidates.length }} 个高德候选地点（点击采用坐标）：</span>
+            <label class="sync-name-opt">
+              <input v-model="syncCandidateName" type="checkbox" />
+              <span>同时替换地点名</span>
+            </label>
+          </div>
+          <button
+            v-for="(c, idx) in candidates"
+            :key="`${c.name}_${c.lng}_${c.lat}`"
+            type="button"
+            class="cand-item"
+            :class="{ active: lngText === String(c.lng) && latText === String(c.lat) }"
+            @click="applyCandidate(c)"
+          >
+            <div class="cand-title">
+              <span class="mono cand-idx">{{ idx + 1 }}.</span>
+              <strong>{{ c.name }}</strong>
+              <span class="mono cand-coord">{{ c.lng.toFixed(4) }}, {{ c.lat.toFixed(4) }}</span>
+            </div>
+            <div class="cand-addr">{{ c.address || '暂无详细地址' }}</div>
+          </button>
+        </div>
 
         <div class="field">
           <span>选择图标</span>
@@ -78,11 +106,11 @@
 
         <div class="grid-2">
           <label class="field">
-            <span>经度 lng（可选，留空自动定位）</span>
-            <input v-model="lngText" inputmode="decimal" class="liquid-input mono" placeholder="如 118.0894" />
+            <span>经度 lng（支持粘贴「经度,纬度」）</span>
+            <input v-model="lngText" inputmode="decimal" class="liquid-input mono" placeholder="如 118.0894" @input="onLngInput" />
           </label>
           <label class="field">
-            <span>纬度 lat（可选，留空自动定位）</span>
+            <span>纬度 lat</span>
             <input v-model="latText" inputmode="decimal" class="liquid-input mono" placeholder="如 24.4798" />
           </label>
         </div>
@@ -113,12 +141,30 @@ import { computed, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { GTA_ICON_LIST, inferGtaIcon } from '@/assets/gta-icons/icons'
 import { isLosSantosCity } from '@/core/cityMapData'
-import { searchAmapPoi } from '@/core/services/amap'
+import { searchAmapPoiCandidates, type PoiResult } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, TimeConstraint, TimeSlot, Waypoint } from '@/core/types'
 
-const props = defineProps<{ waypoint?: Waypoint | null }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void }>()
+export interface WaypointFormDraft {
+  name: string
+  iconKey: GtaIconKey
+  timeType: 'none' | 'hard' | 'soft'
+  hardTime: string
+  softSlot: TimeSlot
+  anchor: 'none' | 'start' | 'end'
+  lngText: string
+  latText: string
+  address: string
+  note: string
+  checkedIn: boolean
+}
+
+const props = defineProps<{ waypoint?: Waypoint | null; draftState?: WaypointFormDraft | null }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'saved'): void
+  (e: 'pick-on-map', draft: WaypointFormDraft): void
+}>()
 
 const store = useTripStore()
 const isEdit = computed(() => !!props.waypoint)
@@ -134,24 +180,35 @@ const SLOT_LABELS: Record<TimeSlot, string> = {
 }
 
 const wp = props.waypoint
-const name = ref(wp?.name || '')
-const iconKey = ref<GtaIconKey>(wp?.iconKey || 'landmark')
-const iconTouched = ref(!!wp)
-const timeType = ref<'none' | 'hard' | 'soft'>(wp?.timeConstraint.type || 'none')
-const hardTime = ref(wp?.timeConstraint.time || '09:30')
-const softSlot = ref<TimeSlot>(wp?.timeConstraint.slot || 'afternoon')
-const anchor = ref<'none' | 'start' | 'end'>(wp?.isStart ? 'start' : wp?.isEnd ? 'end' : 'none')
-const lngText = ref(wp ? String(wp.lng) : '')
-const latText = ref(wp ? String(wp.lat) : '')
-const address = ref(wp?.address || '')
-const note = ref(wp?.note || '')
-const checkedIn = ref(wp?.checkedIn ?? false)
+const d = props.draftState
+const name = ref(d?.name ?? wp?.name ?? '')
+const iconKey = ref<GtaIconKey>(d?.iconKey ?? wp?.iconKey ?? 'landmark')
+const iconTouched = ref(!!(d || wp))
+const timeType = ref<'none' | 'hard' | 'soft'>(d?.timeType ?? wp?.timeConstraint.type ?? 'none')
+const hardTime = ref(d?.hardTime ?? wp?.timeConstraint.time ?? '09:30')
+const softSlot = ref<TimeSlot>(d?.softSlot ?? wp?.timeConstraint.slot ?? 'afternoon')
+const anchor = ref<'none' | 'start' | 'end'>(d?.anchor ?? (wp?.isStart ? 'start' : wp?.isEnd ? 'end' : 'none'))
+const lngText = ref(d?.lngText ?? (wp ? String(wp.lng) : ''))
+const latText = ref(d?.latText ?? (wp ? String(wp.lat) : ''))
+const address = ref(d?.address ?? wp?.address ?? '')
+const note = ref(d?.note ?? wp?.note ?? '')
+const checkedIn = ref(d?.checkedIn ?? wp?.checkedIn ?? false)
 const geoLoading = ref(false)
 const submitting = ref(false)
+const candidates = ref<PoiResult[]>([])
+const syncCandidateName = ref(false)
 
 function onNameInput() {
   if (!iconTouched.value && name.value.trim()) {
     iconKey.value = inferGtaIcon(name.value, note.value)
+  }
+}
+
+function onLngInput() {
+  const pair = lngText.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/)
+  if (pair) {
+    lngText.value = pair[1]
+    latText.value = pair[2]
   }
 }
 
@@ -160,18 +217,48 @@ function pickIcon(key: GtaIconKey) {
   iconTouched.value = true
 }
 
+function applyCandidate(c: PoiResult) {
+  lngText.value = String(c.lng)
+  latText.value = String(c.lat)
+  if (c.address) address.value = c.address
+  if (syncCandidateName.value && c.name) name.value = c.name
+  store.showToast(`已选用「${c.name}」坐标`)
+}
+
+function requestMapPick() {
+  emit('pick-on-map', {
+    name: name.value,
+    iconKey: iconKey.value,
+    timeType: timeType.value,
+    hardTime: hardTime.value,
+    softSlot: softSlot.value,
+    anchor: anchor.value,
+    lngText: lngText.value,
+    latText: latText.value,
+    address: address.value,
+    note: note.value,
+    checkedIn: checkedIn.value
+  })
+}
+
 async function lookupCoord() {
   if (!name.value.trim() || !hasAmapKey.value) return
   geoLoading.value = true
   try {
-    const poi = await searchAmapPoi(name.value.trim(), store.state.trip.city, store.state.settings.amapKey, store.state.settings.amapSecurityCode)
-    if (poi) {
-      lngText.value = String(poi.lng)
-      latText.value = String(poi.lat)
-      if (!address.value.trim() && poi.address) address.value = poi.address
-      store.showToast(`已定位「${poi.name}」坐标`)
+    const list = await searchAmapPoiCandidates(
+      name.value.trim(),
+      store.state.trip.city,
+      store.state.settings.amapKey,
+      store.state.settings.amapSecurityCode,
+      5
+    )
+    candidates.value = list
+    if (list.length === 1) {
+      applyCandidate(list[0])
+    } else if (list.length > 1) {
+      store.showToast(`找到 ${list.length} 个候选地点，请点选最匹配的一项`)
     } else {
-      store.showToast('未检索到精确 POI，可手动输入或直接保存')
+      store.showToast('未检索到精确 POI，可用「📍 地图选点」直接点选位置')
     }
   } finally {
     geoLoading.value = false
@@ -194,8 +281,9 @@ async function handleSubmit() {
     const parsedLat = latText.value.trim() ? Number(latText.value.trim()) : Number.NaN
     const hasCoords = Number.isFinite(parsedLng) && Number.isFinite(parsedLat)
 
+    let ok = true
     if (wp) {
-      store.updateWaypoint(wp.id, {
+      ok = store.updateWaypoint(wp.id, {
         name: cleanName,
         iconKey: iconKey.value,
         timeConstraint: tc,
@@ -208,7 +296,7 @@ async function handleSubmit() {
         checkedIn: checkedIn.value
       })
     } else {
-      await store.addWaypoint(
+      ok = await store.addWaypoint(
         {
           name: cleanName,
           iconKey: iconKey.value,
@@ -224,8 +312,10 @@ async function handleSubmit() {
         !hasCoords
       )
     }
-    emit('saved')
-    emit('close')
+    if (ok) {
+      emit('saved')
+      emit('close')
+    }
   } finally {
     submitting.value = false
   }
@@ -233,14 +323,23 @@ async function handleSubmit() {
 </script>
 
 <style scoped>
-.wp-form-modal{max-width:560px}
+.wp-form-modal{max-width:580px}
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .modal-head h3{font-size:17px;font-weight:700}
 .sub{font-size:12px;color:var(--text-secondary);margin-top:3px}
 .form-scroll{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px}
 .field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-secondary)}
-.name-row{display:flex;gap:8px}
-.name-row .liquid-input{flex:1}
+.name-row{display:flex;gap:8px;flex-wrap:wrap}
+.name-row .liquid-input{flex:1;min-width:180px}
+.poi-candidates{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:14px;background:var(--badge-bg);border:1px solid var(--glass-border)}
+.cand-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-secondary)}
+.sync-name-opt{display:inline-flex;align-items:center;gap:5px;color:var(--text-primary);cursor:pointer}
+.cand-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:10px;border:1px solid var(--divider);background:rgba(15,23,42,.35);color:var(--text-primary);cursor:pointer;transition:border-color .15s ease,background .15s ease}
+.cand-item:hover,.cand-item.active{border-color:var(--gta-gps);background:rgba(168,85,247,.18)}
+.cand-title{display:flex;align-items:center;gap:6px;font-size:12px}
+.cand-idx{color:#C084FC;font-weight:700}
+.cand-coord{margin-left:auto;font-size:10.5px;color:var(--text-muted)}
+.cand-addr{font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .icon-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-height:132px;overflow-y:auto;padding:2px}
 .icon-pill{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;border-radius:12px;border:1px solid var(--divider);background:var(--badge-bg);color:var(--text-secondary);font-size:10.5px;cursor:pointer;transition:all .15s ease}

@@ -3,6 +3,7 @@
     <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
     <DesktopView
       v-else-if="!isMobile"
+      :picking-label="pickingLabel"
       @open-settings="settingsOpen = true"
       @open-markdown="markdownOpen = true"
       @open-poster="posterOpen = true"
@@ -10,9 +11,12 @@
       @open-add-waypoint="openAddWaypoint"
       @open-edit-waypoint="openEditWaypoint"
       @open-city-switch="citySwitchOpen = true"
+      @pick-coord="onMapPicked"
+      @cancel-pick="onCancelMapPick"
     />
     <MobileView
       v-else
+      :picking-label="pickingLabel"
       @open-settings="settingsOpen = true"
       @open-markdown="markdownOpen = true"
       @open-poster="posterOpen = true"
@@ -20,6 +24,8 @@
       @open-add-waypoint="openAddWaypoint"
       @open-edit-waypoint="openEditWaypoint"
       @open-city-switch="citySwitchOpen = true"
+      @pick-coord="onMapPicked"
+      @cancel-pick="onCancelMapPick"
     />
 
     <SettingsModal
@@ -33,6 +39,8 @@
     <WaypointFormModal
       v-if="waypointFormOpen"
       :waypoint="editingWaypoint"
+      :draft-state="formDraftState"
+      @pick-on-map="onStartMapPick"
       @close="closeWaypointForm"
     />
     <IconPickerModal
@@ -54,6 +62,7 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { useTripStore } from '@/core/store'
 import { useViewport } from '@/core/useViewport'
+import type { WaypointFormDraft } from '@/components/glass/WaypointFormModal.vue'
 import type { GtaIconKey } from '@/core/types'
 
 const DesktopView = defineAsyncComponent(() => import('@/views/desktop/DesktopView.vue'))
@@ -76,7 +85,14 @@ const iconsOpen = ref(false)
 const citySwitchOpen = ref(false)
 const waypointFormOpen = ref(false)
 const editingWaypointId = ref<string | null>(null)
+const formDraftState = ref<WaypointFormDraft | null>(null)
+const pickingContext = ref<{ waypointId: string | null; draft: WaypointFormDraft } | null>(null)
 const iconPickerTargetId = ref<string | null>(null)
+
+const pickingLabel = computed(() => {
+  if (!pickingContext.value) return null
+  return pickingContext.value.draft.name.trim() || '未命名地点'
+})
 
 const editingWaypoint = computed(() =>
   editingWaypointId.value
@@ -96,17 +112,49 @@ const openIconPicker = (id: string) => {
 
 function openAddWaypoint() {
   editingWaypointId.value = null
+  formDraftState.value = null
   waypointFormOpen.value = true
 }
 
 function openEditWaypoint(id: string) {
   editingWaypointId.value = id
+  formDraftState.value = null
   waypointFormOpen.value = true
 }
 
 function closeWaypointForm() {
   waypointFormOpen.value = false
   editingWaypointId.value = null
+  formDraftState.value = null
+}
+
+function onStartMapPick(draft: WaypointFormDraft) {
+  pickingContext.value = { waypointId: editingWaypointId.value, draft }
+  waypointFormOpen.value = false
+}
+
+function onMapPicked(p: { lng: number; lat: number; address?: string }) {
+  const ctx = pickingContext.value
+  if (!ctx) return
+  formDraftState.value = {
+    ...ctx.draft,
+    lngText: String(p.lng),
+    latText: String(p.lat),
+    address: p.address || ctx.draft.address
+  }
+  editingWaypointId.value = ctx.waypointId
+  pickingContext.value = null
+  waypointFormOpen.value = true
+  store.showToast(`已拾取坐标 (${p.lng.toFixed(4)}, ${p.lat.toFixed(4)})`)
+}
+
+function onCancelMapPick() {
+  const ctx = pickingContext.value
+  if (!ctx) return
+  formDraftState.value = ctx.draft
+  editingWaypointId.value = ctx.waypointId
+  pickingContext.value = null
+  waypointFormOpen.value = true
 }
 
 function openIconGallery() {

@@ -85,8 +85,8 @@ async function handleCreate() {
   if (!city.value.trim() || loading.value) return
   loading.value = true
   try {
-    await store.createBlankCityTrip(city.value, daysCount.value, title.value)
-    emit('close')
+    const ok = await store.createBlankCityTrip(city.value, daysCount.value, title.value)
+    if (ok) emit('close')
   } finally {
     loading.value = false
   }
