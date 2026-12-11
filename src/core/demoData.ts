@@ -1,176 +1,47 @@
-import type { Trip } from './types'
+import type { GtaIconKey, TimeConstraint, Trip, Waypoint } from './types'
+
+const ls = (x: number, y: number) => ({
+  lng: Number((-118.275 + (x + 118.275) * 3.2).toFixed(5)),
+  lat: Number((34.038 + (y - 34.038) * 3.2).toFixed(5))
+})
+
+type Row = [string, string, GtaIconKey, number, number, string, string, TimeConstraint, string?, (1 | 2)?]
+const mk = (rows: Row[]): Waypoint[] =>
+  rows.map(([id, name, iconKey, x, y, address, note, timeConstraint, checkedInAt, role]) => ({
+    id, name, iconKey, ...ls(x, y), address, note, timeConstraint,
+    checkedIn: !!checkedInAt, checkedInAt,
+    ...(role === 1 ? { isStart: true } : role === 2 ? { isEnd: true } : {})
+  }))
 
 export function createDemoTrip(): Trip {
   return {
-    id: 'trip_chengdu_gta_demo',
-    title: '成都 48H 战术漫游档案',
-    city: '成都',
+    id: 'trip_los_santos_gta_demo_10x',
+    title: '洛圣都 48H 战术漫游档案',
+    city: '洛圣都',
     createdAt: '2026-12-11T09:00:00.000Z',
     days: [
       {
-        id: 'day_1',
-        dayIndex: 1,
-        date: '2026-12-12',
-        title: '老城茶烟与锦江夜色',
-        waypoints: [
-          {
-            id: 'wp_101',
-            name: '成都东站',
-            iconKey: 'train',
-            lng: 104.1414,
-            lat: 30.6295,
-            address: '成华区邛崃山路333号',
-            note: '高铁抵达，开启战术雷达',
-            timeConstraint: { type: 'hard', time: '09:30', label: '09:30' },
-            checkedIn: true,
-            checkedInAt: '09:34',
-            isStart: true
-          },
-          {
-            id: 'wp_102',
-            name: '博舍酒店（太古里安全屋）',
-            iconKey: 'hotel',
-            lng: 104.0825,
-            lat: 30.6524,
-            address: '锦江区笔帖式街81号',
-            note: '寄存行李并休整补给',
-            timeConstraint: { type: 'none' },
-            checkedIn: true,
-            checkedInAt: '10:22'
-          },
-          {
-            id: 'wp_103',
-            name: '人民公园 · 鹤鸣茶社',
-            iconKey: 'cafe',
-            lng: 104.0569,
-            lat: 30.6578,
-            address: '青羊区祠堂街9号',
-            note: '竹椅盖碗茶，沉浸式慢节奏',
-            timeConstraint: { type: 'soft', slot: 'morning', label: '上午' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_104',
-            name: '宽窄巷子',
-            iconKey: 'heritage',
-            lng: 104.0531,
-            lat: 30.6634,
-            address: '青羊区长顺上街127号',
-            note: '青砖川西老院落与特色小吃',
-            timeConstraint: { type: 'none' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_105',
-            name: '蜀风雅韵川剧变脸',
-            iconKey: 'show',
-            lng: 104.0504,
-            lat: 30.6589,
-            address: '青羊区琴台路23号',
-            note: '硬时间锚点：下午三点开演',
-            timeConstraint: { type: 'hard', time: '15:00', label: '15:00' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_106',
-            name: '五里关火锅（奎星楼）',
-            iconKey: 'hotpot',
-            lng: 104.0521,
-            lat: 30.6669,
-            address: '青羊区奎星楼街',
-            note: '牛油锅底 + 耙牛肉补给站',
-            timeConstraint: { type: 'soft', slot: 'evening', label: '晚餐' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_107',
-            name: '安顺廊桥 & 九眼桥',
-            iconKey: 'night',
-            lng: 104.0888,
-            lat: 30.6416,
-            address: '锦江区滨江东路',
-            note: '锦江金色灯光倒影 + 河岸微醺',
-            timeConstraint: { type: 'soft', slot: 'night', label: '夜景' },
-            checkedIn: false,
-            isEnd: true
-          }
-        ]
+        id: 'day_1', dayIndex: 1, date: '2026-12-12', title: '西海岸日落与市中心行动',
+        waypoints: mk([
+          ['wp_ls_101','洛圣都国际机场 (LSIA)','airport',-118.3412,33.9545,'南洛圣都 · LSIA 航站楼','航班落地，提取载具开启战术雷达',{ type:'hard', time:'09:30', label:'09:30' },'09:34',1],
+          ['wp_ls_102','罗克福德山安全屋','hotel',-118.3185,34.0684,'罗克福德山 · 遗产大道 84 号','停放载具、更换装备并休整补给',{ type:'none' },'10:18'],
+          ['wp_ls_103','德尔佩罗码头 & 维斯普奇海滩','nature',-118.3885,34.0342,'西海岸 · 德尔佩罗木栈道','太平洋海风、摩天轮与沙滩漫步',{ type:'soft', slot:'morning', label:'上午' }],
+          ['wp_ls_104','澎湃汉堡（罗克福德大道店）','snack',-118.3082,34.0628,'罗克福德大道 · 商业中心','双层芝士堡与经典奶昔能量补给',{ type:'soft', slot:'noon', label:'中午' }],
+          ['wp_ls_105','好麦坞星光大道 & 东方剧院','show',-118.2942,34.0846,'西好麦坞 · 好麦坞大道','硬时间锚点：下午三点首映礼红毯',{ type:'hard', time:'15:00', label:'15:00' }],
+          ['wp_ls_106','花园银行大厦观景台','landmark',-118.2718,34.0482,'洛圣都市中心 · 佩洛广场','登顶城市最高天际线与金融区全景',{ type:'none' }],
+          ['wp_ls_107','伽利略天文台（好麦坞山顶）','viewpoint',-118.2982,34.1262,'好麦坞山脊 · 伽利略盘山道','俯瞰整座洛圣都霓虹灯海与山脊夜风',{ type:'soft', slot:'night', label:'夜景' },undefined,2]
+        ])
       },
       {
-        id: 'day_2',
-        dayIndex: 2,
-        date: '2026-12-13',
-        title: '国宝清晨与工业文创',
-        waypoints: [
-          {
-            id: 'wp_201',
-            name: '博舍酒店出发',
-            iconKey: 'hotel',
-            lng: 104.0825,
-            lat: 30.6524,
-            address: '锦江区笔帖式街81号',
-            note: '退房寄存，早起出发',
-            timeConstraint: { type: 'none' },
-            checkedIn: false,
-            isStart: true
-          },
-          {
-            id: 'wp_202',
-            name: '大熊猫繁育研究基地',
-            iconKey: 'nature',
-            lng: 104.1456,
-            lat: 30.7387,
-            address: '成华区熊猫大道1375号',
-            note: '趁花花活跃时段看国宝',
-            timeConstraint: { type: 'soft', slot: 'morning', label: '上午' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_203',
-            name: '东郊记忆文创园',
-            iconKey: 'market',
-            lng: 104.1227,
-            lat: 30.6681,
-            address: '成华区建设南支路4号',
-            note: '红砖工业风 + 成都大字打卡墙',
-            timeConstraint: { type: 'none' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_204',
-            name: '建设路小吃街',
-            iconKey: 'snack',
-            lng: 104.1047,
-            lat: 30.6713,
-            address: '成华区建设巷',
-            note: '烤苕皮、蛋烘糕、冰粉全收割',
-            timeConstraint: { type: 'soft', slot: 'afternoon', label: '下午' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_205',
-            name: '成都太古里 & IFS',
-            iconKey: 'shopping',
-            lng: 104.0811,
-            lat: 30.6537,
-            address: '锦江区中纱帽街8号',
-            note: '爬墙熊猫机位 & 伴手礼采购',
-            timeConstraint: { type: 'none' },
-            checkedIn: false
-          },
-          {
-            id: 'wp_206',
-            name: '成都双流国际机场',
-            iconKey: 'airport',
-            lng: 103.9471,
-            lat: 30.5785,
-            address: '双流区机场南二路',
-            note: '返程登机，任务圆满完成',
-            timeConstraint: { type: 'hard', time: '20:30', label: '20:30' },
-            checkedIn: false,
-            isEnd: true
-          }
-        ]
+        id: 'day_2', dayIndex: 2, date: '2026-12-13', title: '老城街头与海港霓虹',
+        waypoints: mk([
+          ['wp_ls_201','罗克福德山安全屋出发','hotel',-118.3185,34.0684,'罗克福德山 · 遗产大道 84 号','检查胎压与涂装，准备东区巡航',{ type:'none' },undefined,1],
+          ['wp_ls_202','洛圣都改车王（伯顿总店）','shopping',-118.2886,34.0725,'伯顿区 · 拉斯拉古纳斯大道','升级涡轮增压、碳纤维尾翼与底盘霓虹灯',{ type:'soft', slot:'morning', label:'上午' }],
+          ['wp_ls_203','格罗夫街（戴维斯老城区）','heritage',-118.2582,33.9912,'戴维斯区 · 格罗夫街环岛','传奇环形死胡同与复古街头涂鸦墙致敬',{ type:'none' }],
+          ['wp_ls_204','拉梅萨复古车库咖啡馆','cafe',-118.2124,34.0285,'拉梅萨工业区 · 流行街','东区独立手冲咖啡与黑胶唱片淘货',{ type:'soft', slot:'afternoon', label:'下午' }],
+          ['wp_ls_205','镜公园湖畔精酿酒馆','bar',-118.2078,34.0582,'镜公园 · 东镜湖环路','湖畔落日精酿与独立乐队演出',{ type:'soft', slot:'evening', label:'晚餐' }],
+          ['wp_ls_206','钻石度假村 & 霓虹夜景','night',-118.2022,34.0842,'东好麦坞 · 镜公园大道北端','顶层无边泳池派对，48H 行动圆满收官',{ type:'hard', time:'21:00', label:'21:00' },undefined,2]
+        ])
       }
     ]
   }

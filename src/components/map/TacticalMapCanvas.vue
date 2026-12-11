@@ -2,7 +2,7 @@
   <div
     ref="stageRef"
     class="map-stage"
-    :class="[theme, { interacting: isInteracting }]"
+    :class="[theme, { interacting: isInteracting, coastal: mapMode === 'tactical' && cityMap.isCoastal }]"
     @wheel.prevent="onWheel"
     @mousedown="onMouseDown"
     @touchstart="onTouchStart"
@@ -10,314 +10,81 @@
     @touchend="onTouchEnd"
     @touchcancel="onTouchEnd"
   >
-    <!-- Real AMap Minimalist Basemap Layer (Active when user enables AMap mode with JS Key) -->
-    <div
-      v-show="mapMode === 'amap'"
-      ref="amapContainer"
-      class="amap-layer"
-    />
+    <div v-show="mapMode === 'amap'" ref="amapContainer" class="amap-layer" />
+    <canvas v-show="mapMode === 'tactical'" ref="tacCanvas" class="tactical-canvas" />
 
-    <!-- Tactical Offline / Zero-Key Vector Radar Layer (Transforms in sync with virtual camera) -->
-    <svg
-      v-show="mapMode === 'tactical'"
-      class="tactical-bg-svg"
-      viewBox="0 0 1200 840"
-      preserveAspectRatio="xMidYMid slice"
-      :style="tacticalBgStyle"
-    >
-      <defs>
-        <pattern id="gtaGrid" width="48" height="48" patternUnits="userSpaceOnUse">
-          <path
-            d="M 48 0 L 0 0 0 48"
-            fill="none"
-            :stroke="theme === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.055)'"
-            stroke-width="1"
-          />
-        </pattern>
-        <radialGradient id="radarGlow" cx="50%" cy="50%" r="55%">
-          <stop offset="0%" :stop-color="theme === 'dark' ? 'rgba(168,85,247,0.14)' : 'rgba(168,85,247,0.10)'" />
-          <stop offset="100%" stop-color="rgba(0,0,0,0)" />
-        </radialGradient>
-      </defs>
-
-      <rect width="1200" height="840" :fill="theme === 'dark' ? '#0D1117' : '#E7ECF2'" />
-      <rect width="1200" height="840" fill="url(#gtaGrid)" />
-      <rect width="1200" height="840" fill="url(#radarGlow)" />
-
-      <!-- Minimalist Stylized River / Water Channel -->
-      <path
-        d="M -30 610 C 180 560, 320 670, 560 595 C 790 520, 960 650, 1240 580"
-        fill="none"
-        :stroke="theme === 'dark' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(56, 189, 248, 0.25)'"
-        stroke-width="34"
-        stroke-linecap="round"
-      />
-
-      <!-- Minimalist City Ring Roads & Arteries -->
-      <g
-        fill="none"
-        :stroke="theme === 'dark' ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.12)'"
-        stroke-linecap="round"
-      >
-        <ellipse cx="600" cy="420" rx="430" ry="280" stroke-width="10" />
-        <ellipse cx="600" cy="420" rx="250" ry="165" stroke-width="6" />
-        <path d="M 80 180 L 1120 660" stroke-width="6" />
-        <path d="M 110 680 L 1090 160" stroke-width="6" />
-        <path d="M 600 40 L 600 800" stroke-width="5" />
-        <path d="M 60 420 L 1140 420" stroke-width="5" />
-      </g>
-
-      <!-- Tactical Compass Crosshair -->
-      <g :stroke="theme === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.10)'" stroke-dasharray="4 6">
-        <circle cx="600" cy="420" r="340" fill="none" />
-      </g>
-    </svg>
-
-    <!-- 1:1 Pixel-Locked Interactive GTA Route & Blips SVG Overlay -->
-    <svg
-      ref="overlaySvg"
-      class="route-overlay-svg"
-      :viewBox="`0 0 ${stageW} ${stageH}`"
-    >
+    <svg class="route-overlay-svg" :viewBox="`0 0 ${stageW} ${stageH}`">
       <defs>
         <filter id="gpsGlow" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="4.5" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
+          <feGaussianBlur stdDeviation="4.5" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         <linearGradient id="doneGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#34D399" />
-          <stop offset="100%" stop-color="#38BDF8" />
+          <stop offset="0%" stop-color="#34D399" /><stop offset="100%" stop-color="#38BDF8" />
         </linearGradient>
       </defs>
 
-      <!-- Full GTA Purple GPS Path -->
-      <g v-if="projectedPoints.length > 1">
-        <!-- Bold Black GTA Road Casing -->
-        <path
-          :d="fullPathD"
-          fill="none"
-          stroke="#0A0C0F"
-          stroke-width="10"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          opacity="0.88"
-        />
-        <!-- Classic GTA Purple GPS Route -->
-        <path
-          :d="fullPathD"
-          fill="none"
-          stroke="#A855F7"
-          stroke-width="5.2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          filter="url(#gpsGlow)"
-          :stroke-dasharray="isReplaying ? '12 8' : 'none'"
-        />
-        <!-- Completed Progress Segment -->
-        <path
-          v-if="completedPathD"
-          :d="completedPathD"
-          fill="none"
-          stroke="url(#doneGrad)"
-          stroke-width="5.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          filter="url(#gpsGlow)"
-        />
+      <g v-if="projectedPoints.length > 1" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path :d="fullPathD" stroke="#0A0C0F" stroke-width="10" opacity="0.88" />
+        <path :d="fullPathD" stroke="#A855F7" stroke-width="5.2" filter="url(#gpsGlow)" :stroke-dasharray="isReplaying ? '12 8' : 'none'" />
+        <path v-if="completedPathD" :d="completedPathD" stroke="url(#doneGrad)" stroke-width="5.6" filter="url(#gpsGlow)" />
       </g>
 
-      <!-- Segment Distance Badges (Hide when segment is too short on screen to avoid clutter) -->
-      <g
-        v-for="(seg, idx) in segmentMidpoints"
-        :key="`seg_${idx}`"
-        class="dist-chip"
-      >
-        <rect
-          :x="seg.x - 26"
-          :y="seg.y - 11"
-          width="52"
-          height="20"
-          rx="10"
-          :fill="theme === 'dark' ? 'rgba(13,17,23,0.82)' : 'rgba(255,255,255,0.88)'"
-          stroke="rgba(168,85,247,0.45)"
-          stroke-width="1"
-        />
-        <text
-          :x="seg.x"
-          :y="seg.y + 3"
-          text-anchor="middle"
-          font-size="10"
-          font-weight="700"
-          font-family="SF Mono, Menlo, monospace"
-          :fill="theme === 'dark' ? '#E9D5FF' : '#6B21A8'"
-        >
-          {{ seg.km }}km
-        </text>
+      <g v-for="(seg, idx) in segmentMidpoints" :key="`s${idx}`">
+        <rect :x="seg.x - 26" :y="seg.y - 11" width="52" height="20" rx="10" :fill="theme === 'dark' ? 'rgba(13,17,23,.82)' : 'rgba(255,255,255,.88)'" stroke="rgba(168,85,247,.45)" stroke-width="1" />
+        <text :x="seg.x" :y="seg.y + 3" text-anchor="middle" font-size="10" font-weight="700" font-family="SF Mono,Menlo,monospace" :fill="theme === 'dark' ? '#E9D5FF' : '#6B21A8'">{{ seg.km }}km</text>
       </g>
 
-      <!-- Waypoint Blip Nodes -->
       <g
         v-for="(pt, idx) in projectedPoints"
         :key="`${pt.wp.id}_${replayTick}`"
         class="blip-node"
-        :class="{
-          checked: pt.wp.checkedIn,
-          selected: selectedWaypointId === pt.wp.id,
-          visible: idx < visibleCount
-        }"
+        :class="{ checked: pt.wp.checkedIn, selected: selectedWaypointId === pt.wp.id, visible: idx < visibleCount }"
         :transform="`translate(${pt.x}, ${pt.y})`"
         @click.stop="onBlipClick(pt.wp.id)"
         @dblclick.stop="$emit('toggle-checkin', pt.wp.id)"
         @touchstart="onBlipTouchStart($event, pt.wp.id)"
         @touchmove="onBlipTouchMove"
-        @touchend="onBlipTouchEnd"
-        @touchcancel="onBlipTouchEnd"
+        @touchend="clearBlipLP"
+        @touchcancel="clearBlipLP"
       >
-        <!-- Ambient Pulse Ring on Active/Next Target -->
-        <circle
-          v-if="idx === nextTargetIndex"
-          cx="0"
-          cy="0"
-          r="24"
-          fill="none"
-          stroke="#A855F7"
-          stroke-width="2.5"
-          class="pulse-circle"
-        />
-
-        <!-- Blip Base Pedestal -->
-        <circle
-          cx="0"
-          cy="0"
-          r="20"
-          :fill="pt.wp.checkedIn ? 'rgba(16,185,129,0.22)' : theme === 'dark' ? 'rgba(13,17,23,0.78)' : 'rgba(255,255,255,0.88)'"
-          :stroke="pt.wp.checkedIn ? '#34D399' : selectedWaypointId === pt.wp.id ? '#A855F7' : '#0A0C0F'"
-          stroke-width="2.5"
-        />
-
-        <!-- Embedded GTA SVG Icon -->
-        <g
-          transform="translate(-16, -16) scale(0.73)"
-          :style="{ color: pt.wp.checkedIn ? getIconSpec(pt.wp.iconKey).accentColor : getIconSpec(pt.wp.iconKey).mutedColor }"
-          v-html="getIconSpec(pt.wp.iconKey).svgBody"
-        />
-
-        <!-- Order Index Pill -->
-        <g transform="translate(-17, -17)">
-          <circle cx="0" cy="0" r="8.5" fill="#0A0C0F" stroke="rgba(255,255,255,0.3)" stroke-width="1" />
-          <text
-            x="0"
-            y="3.5"
-            text-anchor="middle"
-            font-size="9.5"
-            font-weight="800"
-            fill="#FFFFFF"
-            font-family="SF Mono, Menlo, monospace"
-          >
-            {{ idx + 1 }}
-          </text>
+        <circle v-if="idx === nextTargetIndex" r="24" fill="none" stroke="#A855F7" stroke-width="2.5" class="pulse-circle" />
+        <circle r="20" stroke-width="2.5" :fill="pt.wp.checkedIn ? 'rgba(16,185,129,.22)' : theme === 'dark' ? 'rgba(13,17,23,.78)' : 'rgba(255,255,255,.88)'" :stroke="pt.wp.checkedIn ? '#34D399' : selectedWaypointId === pt.wp.id ? '#A855F7' : '#0A0C0F'" />
+        <g transform="translate(-16,-16) scale(.73)" :style="{ color: pt.wp.checkedIn ? getIconSpec(pt.wp.iconKey).accentColor : getIconSpec(pt.wp.iconKey).mutedColor }" v-html="getIconSpec(pt.wp.iconKey).svgBody" />
+        <g transform="translate(-17,-17)">
+          <circle r="8.5" fill="#0A0C0F" stroke="rgba(255,255,255,.3)" stroke-width="1" />
+          <text y="3.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFF" font-family="SF Mono,Menlo,monospace">{{ idx + 1 }}</text>
         </g>
-
-        <!-- Role / Check-in Badge -->
-        <g v-if="pt.wp.checkedIn" transform="translate(16, -16)">
-          <circle cx="0" cy="0" r="8" fill="#10B981" stroke="#0A0C0F" stroke-width="2" />
-          <text x="0" y="3.5" text-anchor="middle" font-size="9" font-weight="900" fill="#052E16">✓</text>
+        <g v-if="pt.wp.checkedIn" transform="translate(16,-16)">
+          <circle r="8" fill="#10B981" stroke="#0A0C0F" stroke-width="2" />
+          <text y="3.5" text-anchor="middle" font-size="9" font-weight="900" fill="#052E16">✓</text>
         </g>
-        <g v-else-if="pt.wp.isStart || pt.wp.isEnd" transform="translate(18, -16)">
+        <g v-else-if="pt.wp.isStart || pt.wp.isEnd" transform="translate(18,-16)">
           <rect x="-13" y="-8" width="26" height="15" rx="6" :fill="pt.wp.isStart ? '#10B981' : '#F43F5E'" stroke="#0A0C0F" stroke-width="1.5" />
-          <text x="0" y="3" text-anchor="middle" font-size="8.5" font-weight="800" fill="#FFF">
-            {{ pt.wp.isStart ? '起' : '终' }}
-          </text>
+          <text y="3" text-anchor="middle" font-size="8.5" font-weight="800" fill="#FFF">{{ pt.wp.isStart ? '起' : '终' }}</text>
         </g>
-
-        <!-- Clean Label Pill -->
-        <g transform="translate(0, 32)">
-          <rect
-            :x="-labelWidth(pt.wp.name) / 2"
-            y="-10"
-            :width="labelWidth(pt.wp.name)"
-            height="20"
-            rx="10"
-            :fill="theme === 'dark' ? 'rgba(13,17,23,0.84)' : 'rgba(255,255,255,0.92)'"
-            :stroke="pt.wp.checkedIn ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.16)'"
-            stroke-width="1"
-          />
-          <text
-            x="0"
-            y="3.5"
-            text-anchor="middle"
-            font-size="11"
-            font-weight="700"
-            :fill="theme === 'dark' ? '#F8FAFC' : '#0F172A'"
-          >
-            {{ pt.wp.name }}
-          </text>
+        <g transform="translate(0,32)">
+          <rect :x="-labelWidth(pt.wp.name)/2" y="-10" :width="labelWidth(pt.wp.name)" height="20" rx="10" :fill="theme === 'dark' ? 'rgba(13,17,23,.84)' : 'rgba(255,255,255,.92)'" :stroke="pt.wp.checkedIn ? 'rgba(52,211,153,.5)' : 'rgba(255,255,255,.16)'" stroke-width="1" />
+          <text y="3.5" text-anchor="middle" font-size="11" font-weight="700" :fill="theme === 'dark' ? '#F8FAFC' : '#0F172A'">{{ pt.wp.name }}</text>
         </g>
       </g>
 
-      <!-- Animated GTA Player Arrow (Pixel-locked during zoom/pan, smooth glide on check-in) -->
-      <g
-        v-if="playerState"
-        class="gta-player-arrow"
-        :class="{ 'no-transition': isInteracting }"
-        :style="{
-          transform: `translate(${playerState.x}px, ${playerState.y}px) rotate(${playerState.angle}deg)`
-        }"
-      >
-        <!-- Radar Vision Cone -->
-        <path
-          d="M 0 0 L -24 -48 A 54 54 0 0 1 24 -48 Z"
-          fill="rgba(56, 189, 248, 0.24)"
-        />
-        <!-- Classic GTA Player Cursor -->
-        <path
-          d="M 0 -17 L 13 13 L 0 6 L -13 13 Z"
-          fill="#FFFFFF"
-          stroke="#0A0C0F"
-          stroke-width="3.6"
-          stroke-linejoin="round"
-        />
+      <g v-if="playerState" class="gta-player-arrow" :class="{ 'no-transition': isInteracting }" :style="{ transform: `translate(${playerState.x}px,${playerState.y}px) rotate(${playerState.angle}deg)` }">
+        <path d="M 0 0 L -24 -48 A 54 54 0 0 1 24 -48 Z" fill="rgba(56,189,248,.24)" />
+        <path d="M 0 -17 L 13 13 L 0 6 L -13 13 Z" fill="#FFF" stroke="#0A0C0F" stroke-width="3.6" stroke-linejoin="round" />
       </g>
     </svg>
 
-    <!-- Long-Press Drop-Pin Ripple Feedback -->
     <transition name="ripple">
-      <div
-        v-if="dropPinRipple"
-        class="drop-pin-ripple"
-        :style="{ left: `${dropPinRipple.x}px`, top: `${dropPinRipple.y}px` }"
-      />
+      <div v-if="dropPinRipple" class="drop-pin-ripple" :style="{ left: `${dropPinRipple.x}px`, top: `${dropPinRipple.y}px` }" />
     </transition>
-
-    <!-- One-Finger Zoom Visual Indicator -->
     <transition name="fade">
-      <div
-        v-if="oneFingerZoomHud"
-        class="one-finger-zoom-hud liquid-glass-elevated mono"
-        :style="{ left: `${oneFingerZoomHud.x}px`, top: `${oneFingerZoomHud.y}px` }"
-      >
-        {{ zoomDisplayText }}
-      </div>
+      <div v-if="oneFingerZoomHud" class="one-finger-zoom-hud liquid-glass-elevated mono" :style="{ left: `${oneFingerZoomHud.x}px`, top: `${oneFingerZoomHud.y}px` }">{{ zoomDisplayText }}</div>
     </transition>
 
-    <!-- Floating Liquid Glass Map Zoom & Camera Controls -->
-    <div
-      class="map-controls"
-      :style="mapControlsStyle"
-      @mousedown.stop
-      @touchstart.stop
-      @dblclick.stop
-    >
+    <div class="map-controls" :style="mapControlsStyle" @mousedown.stop @touchstart.stop @dblclick.stop>
       <transition name="pop-mini">
-        <button
-          v-if="Math.abs(activeRotation) > 1.5"
-          class="map-ctrl-btn liquid-glass compass-btn"
-          title="重置正北方向"
-          @click="resetRotation"
-        >
+        <button v-if="Math.abs(activeRotation) > 1.5" class="map-ctrl-btn liquid-glass" title="重置正北方向" @click="resetRotation">
           <span class="compass-arrow" :style="{ transform: `rotate(${-activeRotation}deg)` }">▲</span>
         </button>
       </transition>
@@ -326,59 +93,33 @@
         <div class="ctrl-divider" />
         <button class="ctrl-item" title="缩小" @click="zoomOut">−</button>
       </div>
-      <button class="map-ctrl-btn liquid-glass" title="全览路线" @click="fitRouteBounds(true)">
-        ⌖
-      </button>
+      <button class="map-ctrl-btn liquid-glass" title="全览路线" @click="fitRouteBounds(true)">⌖</button>
     </div>
 
-    <!-- Floating Map Status Corner Badge -->
-    <div
-      class="map-hud-badge liquid-glass"
-      :style="hudBadgeStyle"
-      @mousedown.stop
-      @touchstart.stop
-    >
+    <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: mapMode === 'amap' && amapReady }" />
-      <span class="mono">
-        {{ mapMode === 'amap' ? 'AMAP LIVE SYNC' : 'TACTICAL RADAR' }} · {{ zoomDisplayText }}
-      </span>
+      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? 'AMAP 城市详图' : 'GTA 城市矢量图' }} · {{ zoomDisplayText }}</span>
       <span v-if="amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
-    <!-- Quick Check-in Floating Card when a map node is selected -->
     <transition name="pop">
-      <div
-        v-if="selectedWaypoint"
-        class="selected-popover liquid-glass-elevated"
-        :style="popoverStyle"
-        @mousedown.stop
-        @touchstart.stop
-        @dblclick.stop
-      >
+      <div v-if="selectedWaypoint" class="selected-popover liquid-glass-elevated" :style="popoverStyle" @mousedown.stop @touchstart.stop @dblclick.stop>
         <div class="pop-head">
           <GtaIcon :icon-key="selectedWaypoint.iconKey" :checked="selectedWaypoint.checkedIn" :size="36" />
           <div class="pop-info">
             <div class="pop-title">{{ selectedWaypoint.name }}</div>
             <div class="pop-sub">
-              <span v-if="selectedWaypoint.timeConstraint.label" class="tag-pill">
-                @{{ selectedWaypoint.timeConstraint.label }}
-              </span>
+              <span v-if="selectedWaypoint.timeConstraint.label" class="tag-pill">@{{ selectedWaypoint.timeConstraint.label }}</span>
               <span>{{ selectedWaypoint.note || selectedWaypoint.address || '点击下方完成打卡' }}</span>
             </div>
           </div>
           <button class="close-x" @click="$emit('select-waypoint', null)">✕</button>
         </div>
         <div class="pop-actions">
-          <button
-            class="liquid-pill"
-            :class="selectedWaypoint.checkedIn ? 'success' : 'primary'"
-            @click="$emit('toggle-checkin', selectedWaypoint.id)"
-          >
+          <button class="liquid-pill" :class="selectedWaypoint.checkedIn ? 'success' : 'primary'" @click="$emit('toggle-checkin', selectedWaypoint.id)">
             {{ selectedWaypoint.checkedIn ? `✓ 已打卡 (${selectedWaypoint.checkedInAt || '刚刚'})` : '📍 抵达打卡' }}
           </button>
-          <button class="liquid-btn" @click="$emit('open-icon-picker', selectedWaypoint.id)">
-            更换图标
-          </button>
+          <button class="liquid-btn" @click="$emit('open-icon-picker', selectedWaypoint.id)">更换图标</button>
         </div>
       </div>
     </transition>
@@ -389,23 +130,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { GTA_ICONS } from '@/assets/gta-icons/icons'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
+import { buildCityVectorMap } from '@/core/cityMapData'
 import { haversineKm } from '@/core/routeOptimizer'
 import { loadAmapSdk, reverseGeocodeAmap } from '@/core/services/amap'
 import type { GtaIconKey, Waypoint } from '@/core/types'
 
-export interface SafeInsets {
-  top?: number
-  right?: number
-  bottom?: number
-  left?: number
-}
-
-interface ProjectedPoint {
-  wp: Waypoint
-  idx: number
-  x: number
-  y: number
-}
+export interface SafeInsets { top?: number; right?: number; bottom?: number; left?: number }
+interface ProjectedPoint { wp: Waypoint; idx: number; x: number; y: number }
 
 const props = withDefaults(
   defineProps<{
@@ -416,11 +147,10 @@ const props = withDefaults(
     amapKey: string
     amapSecurityCode: string
     replayTick: number
+    cityName?: string
     safeInsets?: SafeInsets
   }>(),
-  {
-    safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 })
-  }
+  { cityName: '洛圣都', safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
 )
 
 const emit = defineEmits<{
@@ -430,1391 +160,651 @@ const emit = defineEmits<{
   (e: 'drop-pin', payload: { lng: number; lat: number; name?: string; address?: string }): void
 }>()
 
-// Dynamic container size (1:1 CSS pixels with AMap container)
 const stageRef = ref<HTMLElement | null>(null)
+const tacCanvas = ref<HTMLCanvasElement | null>(null)
+const amapContainer = ref<HTMLElement | null>(null)
 const stageW = ref(1000)
 const stageH = ref(680)
 let resizeObserver: ResizeObserver | null = null
 
 const insets = computed(() => ({
-  top: props.safeInsets?.top ?? 80,
-  right: props.safeInsets?.right ?? 24,
-  bottom: props.safeInsets?.bottom ?? 24,
-  left: props.safeInsets?.left ?? 24
+  top: props.safeInsets?.top ?? 80, right: props.safeInsets?.right ?? 24,
+  bottom: props.safeInsets?.bottom ?? 24, left: props.safeInsets?.left ?? 24
 }))
+const cityMap = computed(() => buildCityVectorMap(props.cityName || '洛圣都', props.waypoints))
 
-// AMap live instance & real-time projection state
-const amapContainer = ref<HTMLElement | null>(null)
-const amapError = ref('')
-const amapReady = ref(false)
-const amapZoom = ref(12)
-const amapRotation = ref(0)
+const amapError = ref(''), amapReady = ref(false), amapZoom = ref(12), amapRotation = ref(0)
 const amapProjectedPoints = shallowRef<ProjectedPoint[]>([])
-let amapInstance: any = null
-let amapRafId: number | null = null
-let amapRafUntil = 0
-let amapContinuousLock = false
+let amapInstance: any = null, amapRafId: number | null = null, amapRafUntil = 0, amapLock = false, amapSig = ''
 
-// Tactical Radar virtual camera state (pan / zoom / rotate)
-const tacScale = ref(1)
-const tacTx = ref(0)
-const tacTy = ref(0)
-const tacRotation = ref(0)
-const isInteracting = ref(false)
-let inertiaRafId: number | null = null
+const tacScale = ref(1), tacTx = ref(0), tacTy = ref(0), tacRotation = ref(0), isInteracting = ref(false)
+let inertiaRafId: number | null = null, drawRafId: number | null = null
 
-// Gesture visual feedback states
 const dropPinRipple = ref<{ x: number; y: number } | null>(null)
 const oneFingerZoomHud = ref<{ x: number; y: number } | null>(null)
-
-// Sequential node lighting animation state
-const visibleCount = ref(props.waypoints.length)
-const isReplaying = ref(false)
+const visibleCount = ref(props.waypoints.length), isReplaying = ref(false)
 let replayTimers: number[] = []
+const haptic = (p: number | number[] = 12) => { try { navigator?.vibrate?.(p) } catch {} }
 
-function triggerHaptic(pattern: number | number[] = 12) {
-  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    try {
-      navigator.vibrate(pattern)
-    } catch {
-      // ignore unsupported browsers
+function runLightUp() {
+  replayTimers.forEach(clearTimeout); replayTimers = []
+  visibleCount.value = 0; isReplaying.value = true
+  props.waypoints.forEach((_, i) => {
+    replayTimers.push(window.setTimeout(() => { visibleCount.value = i + 1; if (i === props.waypoints.length - 1) isReplaying.value = false }, 160 * (i + 1)))
+  })
+}
+watch(() => props.replayTick, runLightUp)
+watch(() => props.waypoints.length, n => { if (visibleCount.value < n) visibleCount.value = n })
+
+const geoBounds = computed(() => {
+  const list = props.waypoints, cb = cityMap.value.bounds
+  const xs = list.length ? list.map(w => w.lng) : [cb.centerLng], ys = list.length ? list.map(w => w.lat) : [cb.centerLat]
+  const cLng = (Math.min(...xs) + Math.max(...xs)) / 2, cLat = (Math.min(...ys) + Math.max(...ys)) / 2
+  const cosLat = Math.cos((cLat * Math.PI) / 180)
+  const spX = Math.max((Math.max(...xs) - Math.min(...xs)) * cosLat, 0.08), spY = Math.max(Math.max(...ys) - Math.min(...ys), 0.08)
+  const sW = Math.max(220, stageW.value - insets.value.left - insets.value.right - 96)
+  const sH = Math.max(180, stageH.value - insets.value.top - insets.value.bottom - 96)
+  const spread = 2.35
+  return {
+    cLng, cLat, cosLat, pxPerDeg: Math.min(sW / spX, sH / spY) * spread, fitScale: +(1 / spread).toFixed(3),
+    ox: insets.value.left + (stageW.value - insets.value.left - insets.value.right) / 2,
+    oy: insets.value.top + (stageH.value - insets.value.top - insets.value.bottom) / 2
+  }
+})
+
+const projBase = (lng: number, lat: number) => {
+  const b = geoBounds.value
+  return { x: b.ox + (lng - b.cLng) * b.cosLat * b.pxPerDeg, y: b.oy - (lat - b.cLat) * b.pxPerDeg }
+}
+
+const compiledMap = computed(() => {
+  const cm = cityMap.value, polyPaths = new Map<string, Path2D>(), roadPaths = new Map<string, Path2D>()
+  const getP = (m: Map<string, Path2D>, k: string) => { let p = m.get(k); if (!p) { p = new Path2D(); m.set(k, p) } return p }
+
+  for (const poly of cm.polygons) {
+    const pts = poly.points; if (pts.length < 3) continue
+    const lod = poly.lod ?? 0
+    const key = poly.kind === 'park' || poly.kind === 'water' || poly.kind === 'pier' ? `${poly.kind}_${lod >= 1 ? 1 : 0}`
+      : poly.kind === 'block' || poly.kind === 'block-tall' ? `${poly.kind}_${lod}` : poly.kind
+    const p2d = getP(polyPaths, key), p0 = projBase(pts[0][0], pts[0][1])
+    p2d.moveTo(p0.x, p0.y)
+    for (let i = 1; i < pts.length; i++) { const p = projBase(pts[i][0], pts[i][1]); p2d.lineTo(p.x, p.y) }
+    p2d.closePath()
+  }
+
+  for (const road of cm.roads) {
+    const pts = road.points; if (pts.length < 2) continue
+    const p2d = getP(roadPaths, road.tier), mp = pts.map(([x, y]) => projBase(x, y))
+    if (road.closed && mp.length >= 3) {
+      const last = mp[mp.length - 1]
+      p2d.moveTo((last.x + mp[0].x) / 2, (last.y + mp[0].y) / 2)
+      for (let i = 0; i < mp.length; i++) { const a = mp[i], b = mp[(i + 1) % mp.length]; p2d.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2) }
+      p2d.closePath()
+    } else {
+      p2d.moveTo(mp[0].x, mp[0].y)
+      for (let i = 1; i < mp.length; i++) p2d.lineTo(mp[i].x, mp[i].y)
+    }
+  }
+
+  const labels = cm.labels.map(l => ({ ...projBase(l.lng, l.lat), text: l.text, kind: l.kind, lod: l.lod }))
+  const nw = projBase(cm.bounds.minLng, cm.bounds.maxLat), se = projBase(cm.bounds.maxLng, cm.bounds.minLat)
+  return { polyPaths, roadPaths, labels, frame: { x: Math.min(nw.x, se.x), y: Math.min(nw.y, se.y), w: Math.max(100, Math.abs(se.x - nw.x)), h: Math.max(100, Math.abs(se.y - nw.y)) } }
+})
+
+type PaintSpec = [string | null, string | null, number?, number[]?]
+const PAL: Record<'dark' | 'light', {
+  ocean: string; bg: string; grid: string; vig: string; frame: string
+  poly: Record<string, PaintSpec>; road: Record<string, [string, number, number[]?]>; lbl: Record<string, [string, string, string, number]>
+}> = {
+  dark: {
+    ocean: '#071320', bg: '#0C1118', grid: 'rgba(255,255,255,.032)', vig: 'rgba(168,85,247,.08)', frame: 'rgba(168,85,247,.2)',
+    poly: {
+      land: ['#0E151F', 'rgba(56,189,248,.28)', 2], desert: ['rgba(120,96,66,.22)', 'rgba(180,148,104,.18)', 1],
+      beach: ['rgba(217,179,124,.26)', 'rgba(245,208,148,.28)', 1], 'terrain-low': ['rgba(30,41,59,.42)', 'rgba(148,163,184,.14)', 1, [4, 5]],
+      'terrain-mid': ['rgba(51,65,85,.4)', 'rgba(148,163,184,.2)', 1], 'terrain-high': ['rgba(71,85,105,.44)', 'rgba(203,213,225,.24)', 1],
+      'terrain-peak': ['rgba(100,116,139,.46)', 'rgba(226,232,240,.3)', 1.1], farm: ['rgba(101,163,13,.15)', 'rgba(163,230,53,.22)', 0.9],
+      park: ['rgba(16,185,129,.14)', 'rgba(52,211,153,.26)', 1.1], water: ['rgba(14,116,144,.42)', 'rgba(56,189,248,.34)', 1.2],
+      airport: ['rgba(51,65,85,.54)', 'rgba(148,163,184,.34)', 1.2, [5, 3]], pier: ['rgba(120,94,70,.75)', 'rgba(217,179,124,.45)', 1],
+      block: ['rgba(30,41,59,.74)', 'rgba(148,163,184,.18)', 0.7], 'block-tall': ['rgba(51,65,85,.86)', 'rgba(203,213,225,.3)', 0.9],
+      helipad: ['rgba(251,191,36,.22)', 'rgba(251,191,36,.72)', 1.1, [3, 2]]
+    },
+    road: {
+      alley: ['rgba(148,163,184,.16)', 1], trail: ['rgba(217,179,124,.36)', 1.4, [4, 4]], street: ['rgba(148,163,184,.26)', 1.8],
+      rail: ['rgba(251,191,36,.28)', 1.8, [6, 6]], runwayA: ['rgba(15,23,42,.85)', 6], runwayB: ['rgba(248,250,252,.65)', 1.2, [5, 5]],
+      artA: ['rgba(7,10,14,.85)', 6.5], artB: ['rgba(148,163,184,.38)', 3.4], ringA: ['rgba(7,10,14,.92)', 9], ringB: ['rgba(203,213,225,.36)', 4.8]
+    },
+    lbl: {
+      district: ['800 13px system-ui,sans-serif', 'rgba(226,232,240,.36)', 'rgba(12,17,24,.75)', 3],
+      road: ['700 9.5px system-ui,sans-serif', 'rgba(203,213,225,.64)', 'rgba(12,17,24,.86)', 2.4],
+      water: ['italic 700 10px system-ui,sans-serif', 'rgba(125,211,252,.74)', 'rgba(12,17,24,.78)', 2.2],
+      park: ['700 9px system-ui,sans-serif', 'rgba(110,231,183,.78)', 'rgba(12,17,24,.78)', 2],
+      poi: ['700 9px system-ui,sans-serif', 'rgba(233,213,255,.82)', 'rgba(12,17,24,.82)', 2.2]
+    }
+  },
+  light: {
+    ocean: '#B8DCF2', bg: '#E8EDF3', grid: 'rgba(15,23,42,.042)', vig: 'rgba(168,85,247,.05)', frame: 'rgba(124,58,237,.22)',
+    poly: {
+      land: ['#EAEFF4', 'rgba(14,165,233,.38)', 2], desert: ['rgba(228,208,174,.56)', 'rgba(196,168,124,.42)', 1],
+      beach: ['rgba(245,219,172,.72)', 'rgba(217,179,124,.55)', 1], 'terrain-low': ['rgba(203,213,225,.42)', 'rgba(100,116,139,.22)', 1, [4, 5]],
+      'terrain-mid': ['rgba(186,198,214,.46)', 'rgba(100,116,139,.28)', 1], 'terrain-high': ['rgba(164,179,198,.48)', 'rgba(71,85,105,.34)', 1],
+      'terrain-peak': ['rgba(148,163,184,.5)', 'rgba(71,85,105,.38)', 1.1], farm: ['rgba(163,230,53,.26)', 'rgba(101,163,13,.38)', 0.9],
+      park: ['rgba(16,185,129,.18)', 'rgba(16,185,129,.38)', 1.1], water: ['rgba(56,189,248,.32)', 'rgba(14,165,233,.48)', 1.2],
+      airport: ['rgba(148,163,184,.34)', 'rgba(71,85,105,.44)', 1.2, [5, 3]], pier: ['rgba(180,146,112,.78)', 'rgba(120,94,70,.55)', 1],
+      block: ['rgba(203,213,225,.78)', 'rgba(100,116,139,.26)', 0.7], 'block-tall': ['rgba(180,194,210,.88)', 'rgba(71,85,105,.36)', 0.9],
+      helipad: ['rgba(245,158,11,.24)', 'rgba(180,83,9,.72)', 1.1, [3, 2]]
+    },
+    road: {
+      alley: ['rgba(100,116,139,.22)', 1], trail: ['rgba(146,108,62,.44)', 1.4, [4, 4]], street: ['rgba(100,116,139,.34)', 1.8],
+      rail: ['rgba(180,83,9,.36)', 1.8, [6, 6]], runwayA: ['rgba(15,23,42,.85)', 6], runwayB: ['rgba(248,250,252,.65)', 1.2, [5, 5]],
+      artA: ['rgba(100,116,139,.4)', 6.2], artB: ['rgba(255,255,255,.92)', 3.6], ringA: ['rgba(71,85,105,.42)', 8.6], ringB: ['rgba(255,255,255,.96)', 5]
+    },
+    lbl: {
+      district: ['800 13px system-ui,sans-serif', 'rgba(30,41,59,.4)', 'rgba(232,237,243,.82)', 3],
+      road: ['700 9.5px system-ui,sans-serif', 'rgba(51,65,85,.78)', 'rgba(255,255,255,.9)', 2.4],
+      water: ['italic 700 10px system-ui,sans-serif', 'rgba(2,132,199,.86)', 'rgba(255,255,255,.86)', 2.2],
+      park: ['700 9px system-ui,sans-serif', 'rgba(5,150,105,.86)', 'rgba(255,255,255,.86)', 2],
+      poi: ['700 9px system-ui,sans-serif', 'rgba(107,33,168,.86)', 'rgba(255,255,255,.88)', 2.2]
     }
   }
 }
 
-function runLightUpAnimation() {
-  replayTimers.forEach((t) => window.clearTimeout(t))
-  replayTimers = []
-  visibleCount.value = 0
-  isReplaying.value = true
-  props.waypoints.forEach((_, idx) => {
-    const t = window.setTimeout(() => {
-      visibleCount.value = idx + 1
-      if (idx === props.waypoints.length - 1) {
-        isReplaying.value = false
-      }
-    }, 160 * (idx + 1))
-    replayTimers.push(t)
-  })
-}
+function renderTacticalCanvas() {
+  drawRafId = null
+  const cv = tacCanvas.value
+  if (!cv || props.mapMode !== 'tactical') return
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = stageW.value, h = stageH.value
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr)
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph }
+  const ctx = cv.getContext('2d')
+  if (!ctx) return
 
-watch(
-  () => props.replayTick,
-  () => runLightUpAnimation()
-)
+  const pal = PAL[props.theme], cm = compiledMap.value
+  const s = tacScale.value, tx = tacTx.value, ty = tacTy.value, rad = (tacRotation.value * Math.PI) / 180
+  const cx = w / 2, cy = h / 2, lod = s >= 1.12 ? 2 : s >= 0.58 ? 1 : 0
 
-watch(
-  () => props.waypoints.length,
-  (n) => {
-    if (visibleCount.value < n) visibleCount.value = n
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.fillStyle = cityMap.value.isCoastal ? pal.ocean : pal.bg
+  ctx.fillRect(0, 0, w, h)
+
+  ctx.save()
+  ctx.translate(cx + tx, cy + ty)
+  if (rad) ctx.rotate(rad)
+  ctx.scale(s, s)
+  ctx.translate(-cx, -cy)
+
+  const paintPoly = (k: string, sk: string) => {
+    const p = cm.polyPaths.get(k); if (!p) return
+    const [fill, stroke, lw, dash] = pal.poly[sk]
+    if (fill) { ctx.fillStyle = fill; ctx.fill(p) }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.setLineDash(dash || []); ctx.stroke(p) }
   }
-)
-
-// ==================== TACTICAL RADAR GEOGRAPHIC PROJECTION ====================
-
-const tacticalGeoBounds = computed(() => {
-  const list = props.waypoints
-  if (list.length === 0) {
-    return {
-      centerLng: 104.0668,
-      centerLat: 30.657,
-      cosLat: Math.cos((30.657 * Math.PI) / 180),
-      pxPerDeg: 4000,
-      originX: stageW.value / 2,
-      originY: stageH.value / 2
-    }
+  const paintRoad = (t: string, sk: string) => {
+    const p = cm.roadPaths.get(t); if (!p) return
+    const [stroke, lw, dash] = pal.road[sk]
+    ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.stroke(p)
   }
 
-  const lngs = list.map((w) => w.lng)
-  const lats = list.map((w) => w.lat)
-  const minLng = Math.min(...lngs)
-  const maxLng = Math.max(...lngs)
-  const minLat = Math.min(...lats)
-  const maxLat = Math.max(...lats)
+  paintPoly('land', 'land'); paintPoly('desert', 'desert'); paintPoly('beach', 'beach')
 
-  const centerLng = (minLng + maxLng) / 2
-  const centerLat = (minLat + maxLat) / 2
-  const cosLat = Math.cos((centerLat * Math.PI) / 180)
+  const invS = 1 / s, vr = Math.hypot(w, h) * 0.65 * invS
+  const wx0 = Math.floor((cx - tx * invS - vr) / 64) * 64, wx1 = Math.ceil((cx - tx * invS + vr) / 64) * 64
+  const wy0 = Math.floor((cy - ty * invS - vr) / 64) * 64, wy1 = Math.ceil((cy - ty * invS + vr) / 64) * 64
+  ctx.beginPath()
+  for (let x = wx0; x <= wx1; x += 64) { ctx.moveTo(x, wy0); ctx.lineTo(x, wy1) }
+  for (let y = wy0; y <= wy1; y += 64) { ctx.moveTo(wx0, y); ctx.lineTo(wx1, y) }
+  ctx.strokeStyle = pal.grid; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke()
 
-  const spanX = Math.max((maxLng - minLng) * cosLat, 0.018)
-  const spanY = Math.max(maxLat - minLat, 0.018)
+  ;['terrain-low', 'terrain-mid', 'terrain-high', 'terrain-peak', 'farm'].forEach(k => paintPoly(k, k))
+  paintPoly('park_0', 'park'); if (lod >= 1) paintPoly('park_1', 'park')
+  paintPoly('water_0', 'water'); if (lod >= 1) paintPoly('water_1', 'water')
+  paintPoly('airport', 'airport'); paintPoly('pier_0', 'pier'); if (lod >= 1) paintPoly('pier_1', 'pier')
+  paintPoly('block_0', 'block'); if (lod >= 1) paintPoly('block_1', 'block'); if (lod >= 2) paintPoly('block_2', 'block')
+  paintPoly('block-tall_0', 'block-tall'); if (lod >= 1) paintPoly('block-tall_1', 'block-tall')
+  if (lod >= 2) { paintPoly('block-tall_2', 'block-tall'); paintPoly('helipad', 'helipad') }
 
-  const safeW = Math.max(220, stageW.value - insets.value.left - insets.value.right - 96)
-  const safeH = Math.max(180, stageH.value - insets.value.top - insets.value.bottom - 96)
-  const pxPerDeg = Math.min(safeW / spanX, safeH / spanY)
+  ctx.lineCap = ctx.lineJoin = 'round'
+  if (lod >= 2) paintRoad('alley', 'alley')
+  if (lod >= 1) { paintRoad('trail', 'trail'); paintRoad('street', 'street') }
+  paintRoad('runway', 'runwayA'); paintRoad('runway', 'runwayB')
+  if (lod >= 1) paintRoad('rail', 'rail')
+  paintRoad('arterial', 'artA'); paintRoad('arterial', 'artB')
+  paintRoad('ring', 'ringA'); paintRoad('ring', 'ringB')
 
-  const originX = insets.value.left + (stageW.value - insets.value.left - insets.value.right) / 2
-  const originY = insets.value.top + (stageH.value - insets.value.top - insets.value.bottom) / 2
+  const f = cm.frame
+  ctx.strokeStyle = pal.frame; ctx.lineWidth = 1.5; ctx.setLineDash([8, 8]); ctx.strokeRect(f.x, f.y, f.w, f.h); ctx.setLineDash([])
+  ctx.restore()
 
-  return { centerLng, centerLat, cosLat, pxPerDeg, originX, originY }
-})
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.6)
+  grad.addColorStop(0, pal.vig); grad.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h)
 
-function projectTacticalPoint(lng: number, lat: number): { x: number; y: number } {
-  const b = tacticalGeoBounds.value
-  const bx = b.originX + (lng - b.centerLng) * b.cosLat * b.pxPerDeg
-  const by = b.originY - (lat - b.centerLat) * b.pxPerDeg
-
-  const cx = stageW.value / 2
-  const cy = stageH.value / 2
-  const dx = (bx - cx) * tacScale.value
-  const dy = (by - cy) * tacScale.value
-  const rad = (tacRotation.value * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-
-  return {
-    x: Number((cx + tacTx.value + dx * cos - dy * sin).toFixed(1)),
-    y: Number((cy + tacTy.value + dx * sin + dy * cos).toFixed(1))
+  const cosR = Math.cos(rad), sinR = Math.sin(rad)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
+  for (const l of cm.labels) {
+    if (l.lod > lod) continue
+    const dx = (l.x - cx) * s, dy = (l.y - cy) * s
+    const sx = cx + tx + dx * cosR - dy * sinR, sy = cy + ty + dx * sinR + dy * cosR
+    if (sx < -90 || sx > w + 90 || sy < -30 || sy > h + 30) continue
+    const [font, fill, stroke, sw] = pal.lbl[l.kind]
+    ctx.font = font; ctx.strokeStyle = stroke; ctx.lineWidth = sw; ctx.strokeText(l.text, sx, sy)
+    ctx.fillStyle = fill; ctx.fillText(l.text, sx, sy)
   }
 }
 
-function unprojectTacticalPoint(sx: number, sy: number): { lng: number; lat: number } {
-  const b = tacticalGeoBounds.value
-  const cx = stageW.value / 2
-  const cy = stageH.value / 2
+const scheduleDraw = () => { if (props.mapMode === 'tactical' && drawRafId === null) drawRafId = requestAnimationFrame(renderTacticalCanvas) }
+watch([compiledMap, () => props.theme, () => props.mapMode, tacScale, tacTx, tacTy, tacRotation, stageW, stageH], scheduleDraw, { flush: 'post' })
 
-  const rx = sx - cx - tacTx.value
-  const ry = sy - cy - tacTy.value
-  const rad = (-tacRotation.value * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-
-  const bx = cx + (rx * cos - ry * sin) / tacScale.value
-  const by = cy + (rx * sin + ry * cos) / tacScale.value
-
-  const lng = b.centerLng + (bx - b.originX) / (b.cosLat * b.pxPerDeg)
-  const lat = b.centerLat - (by - b.originY) / b.pxPerDeg
-  return {
-    lng: Number(lng.toFixed(5)),
-    lat: Number(lat.toFixed(5))
-  }
+function clampPan() {
+  const f = compiledMap.value.frame, cx = stageW.value / 2, cy = stageH.value / 2, s = tacScale.value
+  const fcx = (f.x + f.w / 2 - cx) * s, fcy = (f.y + f.h / 2 - cy) * s, hw = (f.w * s) / 2, hh = (f.h * s) / 2
+  const sx = hw <= cx ? Math.min(60, Math.max(0, cx - hw) * 0.35) : hw - cx + 48
+  const sy = hh <= cy ? Math.min(60, Math.max(0, cy - hh) * 0.35) : hh - cy + 48
+  tacTx.value = Math.max(-fcx - sx, Math.min(-fcx + sx, tacTx.value))
+  tacTy.value = Math.max(-fcy - sy, Math.min(-fcy + sy, tacTy.value))
 }
 
-const tacticalProjectedPoints = computed<ProjectedPoint[]>(() => {
-  return props.waypoints.map((wp, idx) => {
-    const pt = projectTacticalPoint(wp.lng, wp.lat)
-    return { wp, idx, x: pt.x, y: pt.y }
-  })
-})
+function projTac(lng: number, lat: number) {
+  const b = projBase(lng, lat), cx = stageW.value / 2, cy = stageH.value / 2
+  const dx = (b.x - cx) * tacScale.value, dy = (b.y - cy) * tacScale.value
+  const r = (tacRotation.value * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r)
+  return { x: +(cx + tacTx.value + dx * c - dy * s).toFixed(1), y: +(cy + tacTy.value + dx * s + dy * c).toFixed(1) }
+}
 
-const tacticalBgStyle = computed(() => ({
-  transform: `translate3d(${tacTx.value}px, ${tacTy.value}px, 0) scale(${tacScale.value}) rotate(${tacRotation.value}deg)`,
-  transformOrigin: 'center center'
-}))
+function unprojTac(sx: number, sy: number) {
+  const b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2
+  const rx = sx - cx - tacTx.value, ry = sy - cy - tacTy.value
+  const r = (-tacRotation.value * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r)
+  const bx = cx + (rx * c - ry * s) / tacScale.value, by = cy + (rx * s + ry * c) / tacScale.value
+  return { lng: +(b.cLng + (bx - b.ox) / (b.cosLat * b.pxPerDeg)).toFixed(5), lat: +(b.cLat - (by - b.oy) / b.pxPerDeg).toFixed(5) }
+}
 
-// Unified projected points (Real-time AMap pixel projection vs Tactical Radar projection)
-const projectedPoints = computed<ProjectedPoint[]>(() => {
-  if (props.mapMode === 'amap' && amapReady.value && amapProjectedPoints.value.length === props.waypoints.length) {
-    return amapProjectedPoints.value
-  }
-  return tacticalProjectedPoints.value
-})
-
-const activeRotation = computed(() =>
-  props.mapMode === 'amap' && amapReady.value ? amapRotation.value : tacRotation.value
+const projectedPoints = computed<ProjectedPoint[]>(() =>
+  props.mapMode === 'amap' && amapReady.value && amapProjectedPoints.value.length === props.waypoints.length
+    ? amapProjectedPoints.value : props.waypoints.map((wp, idx) => ({ wp, idx, ...projTac(wp.lng, wp.lat) }))
 )
+const activeRotation = computed(() => (props.mapMode === 'amap' && amapReady.value ? amapRotation.value : tacRotation.value))
+const zoomDisplayText = computed(() => (props.mapMode === 'amap' && amapReady.value ? `Z${amapZoom.value.toFixed(1)}` : `${tacScale.value.toFixed(1)}×`))
 
-const zoomDisplayText = computed(() => {
-  if (props.mapMode === 'amap' && amapReady.value) {
-    return `Z${amapZoom.value.toFixed(1)}`
-  }
-  return `${tacScale.value.toFixed(1)}×`
-})
-
-// ==================== SVG PATHS & ROUTE METRICS ====================
-
-function buildSmoothCurve(pts: { x: number; y: number }[]): string {
+function smoothCurve(pts: { x: number; y: number }[]) {
   if (pts.length < 2) return ''
   let d = `M ${pts[0].x} ${pts[0].y}`
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i]
-    const p1 = pts[i + 1]
-    const mx = (p0.x + p1.x) / 2
-    const my = (p0.y + p1.y) / 2
-    d += ` Q ${p0.x} ${p0.y}, ${mx} ${my}`
-  }
-  const last = pts[pts.length - 1]
-  d += ` T ${last.x} ${last.y}`
-  return d
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1]; d += ` Q ${a.x} ${a.y},${(a.x + b.x) / 2} ${(a.y + b.y) / 2}` }
+  const l = pts[pts.length - 1]
+  return `${d} T ${l.x} ${l.y}`
 }
 
-const fullPathD = computed(() => buildSmoothCurve(projectedPoints.value))
-
-const lastCheckedIdx = computed(() => {
-  let last = -1
-  props.waypoints.forEach((w, i) => {
-    if (w.checkedIn) last = i
-  })
-  return last
-})
-
-const nextTargetIndex = computed(() => {
-  return props.waypoints.findIndex((w) => !w.checkedIn)
-})
-
-const completedPathD = computed(() => {
-  if (lastCheckedIdx.value <= 0) return ''
-  return buildSmoothCurve(projectedPoints.value.slice(0, lastCheckedIdx.value + 1))
-})
+const fullPathD = computed(() => smoothCurve(projectedPoints.value))
+const lastCheckedIdx = computed(() => { let k = -1; props.waypoints.forEach((w, i) => { if (w.checkedIn) k = i }); return k })
+const nextTargetIndex = computed(() => props.waypoints.findIndex(w => !w.checkedIn))
+const completedPathD = computed(() => (lastCheckedIdx.value > 0 ? smoothCurve(projectedPoints.value.slice(0, lastCheckedIdx.value + 1)) : ''))
 
 const segmentMidpoints = computed(() => {
-  const pts = projectedPoints.value
-  const res: { x: number; y: number; km: string }[] = []
+  const pts = projectedPoints.value, res: { x: number; y: number; km: string }[] = []
   for (let i = 0; i < pts.length - 1; i++) {
-    const screenDist = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
-    if (screenDist < 68) continue
-    const km = haversineKm(pts[i].wp, pts[i + 1].wp)
-    res.push({
-      x: (pts[i].x + pts[i + 1].x) / 2,
-      y: (pts[i].y + pts[i + 1].y) / 2,
-      km: km.toFixed(1)
-    })
+    if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) < 68) continue
+    res.push({ x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2, km: haversineKm(pts[i].wp, pts[i + 1].wp).toFixed(1) })
   }
   return res
 })
 
 const playerState = computed(() => {
-  const pts = projectedPoints.value
-  if (pts.length === 0) return null
-  const idx = lastCheckedIdx.value >= 0 ? lastCheckedIdx.value : 0
-  const curr = pts[idx]
-  const target = pts[Math.min(idx + 1, pts.length - 1)]
-  const prev = pts[Math.max(idx - 1, 0)]
-
-  let dx = target.x - curr.x
-  let dy = target.y - curr.y
-  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
-    dx = curr.x - prev.x
-    dy = curr.y - prev.y
-  }
-  const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90
-  return { x: curr.x, y: curr.y, angle }
+  const pts = projectedPoints.value; if (!pts.length) return null
+  const idx = Math.max(0, lastCheckedIdx.value), cur = pts[idx], nxt = pts[Math.min(idx + 1, pts.length - 1)], prv = pts[Math.max(idx - 1, 0)]
+  let dx = nxt.x - cur.x, dy = nxt.y - cur.y
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) { dx = cur.x - prv.x; dy = cur.y - prv.y }
+  return { x: cur.x, y: cur.y, angle: (Math.atan2(dy, dx) * 180) / Math.PI + 90 }
 })
 
-const selectedWaypoint = computed(() =>
-  props.waypoints.find((w) => w.id === props.selectedWaypointId) || null
-)
+const selectedWaypoint = computed(() => props.waypoints.find(w => w.id === props.selectedWaypointId) || null)
+const getIconSpec = (k: GtaIconKey) => GTA_ICONS[k] || GTA_ICONS.custom
+const labelWidth = (t: string) => Math.min(180, Math.max(66, t.length * 12 + 22))
+const mapControlsStyle = computed(() => ({ right: `${Math.max(14, insets.value.right - 10)}px`, bottom: `${Math.max(54, insets.value.bottom + 42)}px` }))
+const hudBadgeStyle = computed(() => ({ right: `${Math.max(14, insets.value.right - 10)}px`, bottom: `${Math.max(14, insets.value.bottom + 8)}px` }))
+const popoverStyle = computed(() => ({ bottom: `${Math.max(24, insets.value.bottom + 14)}px` }))
 
-function getIconSpec(key: GtaIconKey) {
-  return GTA_ICONS[key] || GTA_ICONS.custom
-}
-
-function labelWidth(text: string): number {
-  return Math.min(180, Math.max(66, text.length * 12 + 22))
-}
-
-// Dynamic positioning for floating controls & popover respecting mobile bottom sheet
-const mapControlsStyle = computed(() => ({
-  right: `${Math.max(14, insets.value.right - 10)}px`,
-  bottom: `${Math.max(54, insets.value.bottom + 42)}px`
-}))
-
-const hudBadgeStyle = computed(() => ({
-  right: `${Math.max(14, insets.value.right - 10)}px`,
-  bottom: `${Math.max(14, insets.value.bottom + 8)}px`
-}))
-
-const popoverStyle = computed(() => ({
-  bottom: `${Math.max(24, insets.value.bottom + 14)}px`
-}))
-
-// ==================== AMAP REAL-TIME 60FPS SYNC ENGINE ====================
-
-function syncAmapProjection() {
+function syncAmap() {
   if (!amapInstance || !window.AMap || props.mapMode !== 'amap') return
   try {
-    const z = amapInstance.getZoom?.()
-    if (typeof z === 'number' && !Number.isNaN(z)) {
-      amapZoom.value = Number(z.toFixed(2))
-    }
-    const rot = amapInstance.getRotation?.()
-    if (typeof rot === 'number' && !Number.isNaN(rot)) {
-      amapRotation.value = Number(rot.toFixed(1))
-    }
-
-    const nextPts: ProjectedPoint[] = props.waypoints.map((wp, idx) => {
-      const pixel = amapInstance.lngLatToContainer(new window.AMap.LngLat(wp.lng, wp.lat))
-      return {
-        wp,
-        idx,
-        x: Number((pixel?.x ?? 0).toFixed(1)),
-        y: Number((pixel?.y ?? 0).toFixed(1))
-      }
+    const z = amapInstance.getZoom?.(), r = amapInstance.getRotation?.()
+    if (typeof z === 'number' && !Number.isNaN(z)) amapZoom.value = +z.toFixed(2)
+    if (typeof r === 'number' && !Number.isNaN(r)) amapRotation.value = +r.toFixed(1)
+    amapProjectedPoints.value = props.waypoints.map((wp, idx) => {
+      const px = amapInstance.lngLatToContainer(new window.AMap.LngLat(wp.lng, wp.lat))
+      return { wp, idx, x: +(px?.x ?? 0).toFixed(1), y: +(px?.y ?? 0).toFixed(1) }
     })
-    amapProjectedPoints.value = nextPts
-  } catch {
-    // ignore transient projection calls during destroy
-  }
+  } catch {}
 }
 
-function runAmapRafTick() {
-  syncAmapProjection()
-  if (amapContinuousLock || performance.now() < amapRafUntil) {
-    amapRafId = window.requestAnimationFrame(runAmapRafTick)
-  } else {
-    amapRafId = null
-    isInteracting.value = false
+function kickAmap(ms = 360) {
+  amapRafUntil = Math.max(amapRafUntil, performance.now() + ms)
+  if (amapRafId) return
+  const tick = () => {
+    syncAmap()
+    if (amapLock || performance.now() < amapRafUntil) amapRafId = requestAnimationFrame(tick)
+    else { amapRafId = null; isInteracting.value = false }
   }
+  amapRafId = requestAnimationFrame(tick)
 }
 
-function kickAmapSync(durationMs = 360) {
-  amapRafUntil = Math.max(amapRafUntil, performance.now() + durationMs)
-  if (!amapRafId) {
-    amapRafId = window.requestAnimationFrame(runAmapRafTick)
-  }
+function applyAmapLimit() {
+  if (!amapInstance || !window.AMap) return
+  const cb = cityMap.value.bounds
+  amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(cb.minLng - 0.08, cb.minLat - 0.07), new window.AMap.LngLat(cb.maxLng + 0.08, cb.maxLat + 0.07)))
 }
 
 function fitRouteBounds(animate = true) {
   if (props.mapMode === 'amap' && amapInstance && window.AMap) {
-    const list = props.waypoints
-    if (list.length === 0) return
+    const list = props.waypoints; if (!list.length) return
     isInteracting.value = true
-    if (list.length === 1) {
-      amapInstance.setZoomAndCenter(14, [list[0].lng, list[0].lat], !animate)
-    } else {
-      const lngs = list.map((w) => w.lng)
-      const lats = list.map((w) => w.lat)
-      const sw = new window.AMap.LngLat(Math.min(...lngs), Math.min(...lats))
-      const ne = new window.AMap.LngLat(Math.max(...lngs), Math.max(...lats))
-      const bounds = new window.AMap.Bounds(sw, ne)
-      const padTop = Math.round(insets.value.top + 36)
-      const padRight = Math.round(insets.value.right + 44)
-      const padBottom = Math.round(insets.value.bottom + 52)
-      const padLeft = Math.round(insets.value.left + 44)
-      amapInstance.setBounds(bounds, !animate, [padTop, padRight, padBottom, padLeft])
+    if (list.length === 1) amapInstance.setZoomAndCenter(14, [list[0].lng, list[0].lat], !animate)
+    else {
+      const xs = list.map(w => w.lng), ys = list.map(w => w.lat)
+      amapInstance.setBounds(new window.AMap.Bounds(new window.AMap.LngLat(Math.min(...xs), Math.min(...ys)), new window.AMap.LngLat(Math.max(...xs), Math.max(...ys))), !animate,
+        [Math.round(insets.value.top + 36), Math.round(insets.value.right + 44), Math.round(insets.value.bottom + 52), Math.round(insets.value.left + 44)])
     }
-    kickAmapSync(animate ? 650 : 120)
-    return
+    kickAmap(animate ? 650 : 120); return
   }
-
-  // Tactical mode smooth reset
   stopInertia()
-  tacScale.value = 1
-  tacTx.value = 0
-  tacTy.value = 0
-  tacRotation.value = 0
+  const fit = geoBounds.value.fitScale || 0.45
+  const atOv = Math.abs(tacScale.value - fit) < 0.08 && Math.abs(tacTx.value) < 24 && Math.abs(tacTy.value) < 24
+  tacScale.value = atOv ? 1 : fit; tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
 }
 
 function zoomIn() {
-  if (props.mapMode === 'amap' && amapInstance) {
-    isInteracting.value = true
-    amapInstance.setZoom(Math.min(20, amapInstance.getZoom() + 1.15), false)
-    kickAmapSync(480)
-  } else {
-    zoomTacticalAt(stageW.value / 2, stageH.value / 2, 1.35)
-  }
+  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.min(18, amapInstance.getZoom() + 1.15), false); kickAmap(480) }
+  else zoomAt(stageW.value / 2, stageH.value / 2, 1.35)
 }
-
 function zoomOut() {
-  if (props.mapMode === 'amap' && amapInstance) {
-    isInteracting.value = true
-    amapInstance.setZoom(Math.max(3, amapInstance.getZoom() - 1.15), false)
-    kickAmapSync(480)
-  } else {
-    zoomTacticalAt(stageW.value / 2, stageH.value / 2, 1 / 1.35)
-  }
+  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.max(10, amapInstance.getZoom() - 1.15), false); kickAmap(480) }
+  else zoomAt(stageW.value / 2, stageH.value / 2, 1 / 1.35)
 }
-
 function resetRotation() {
-  triggerHaptic(10)
-  if (props.mapMode === 'amap' && amapInstance) {
-    isInteracting.value = true
-    amapInstance.setRotation?.(0, false)
-    kickAmapSync(420)
-  } else {
-    tacRotation.value = 0
-  }
+  haptic(10)
+  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setRotation?.(0, false); kickAmap(420) }
+  else tacRotation.value = 0
 }
-
-function focusWaypoint(wpId: string) {
-  const wp = props.waypoints.find((w) => w.id === wpId)
-  if (!wp) return
-  if (props.mapMode === 'amap' && amapInstance) {
-    isInteracting.value = true
-    const targetZoom = Math.max(amapInstance.getZoom(), 13.5)
-    amapInstance.setZoomAndCenter(targetZoom, [wp.lng, wp.lat], false)
-    kickAmapSync(600)
-    return
-  }
-  const pt = projectTacticalPoint(wp.lng, wp.lat)
-  const targetX = insets.value.left + (stageW.value - insets.value.left - insets.value.right) / 2
-  const targetY = insets.value.top + (stageH.value - insets.value.top - insets.value.bottom) / 2
-  tacTx.value += targetX - pt.x
-  tacTy.value += targetY - pt.y
+function focusWaypoint(id: string) {
+  const wp = props.waypoints.find(w => w.id === id); if (!wp) return
+  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoomAndCenter(Math.max(amapInstance.getZoom(), 14), [wp.lng, wp.lat], false); kickAmap(600); return }
+  if (tacScale.value < 1) tacScale.value = 1
+  const pt = projTac(wp.lng, wp.lat)
+  tacTx.value += insets.value.left + (stageW.value - insets.value.left - insets.value.right) / 2 - pt.x
+  tacTy.value += insets.value.top + (stageH.value - insets.value.top - insets.value.bottom) / 2 - pt.y
+  clampPan()
 }
+defineExpose({ zoomIn, zoomOut, fitRouteBounds, resetRotation, focusWaypoint })
 
-defineExpose({
-  zoomIn,
-  zoomOut,
-  fitRouteBounds,
-  resetRotation,
-  focusWaypoint
-})
-
-async function initOrUpdateAmap() {
-  if (props.mapMode !== 'amap' || !props.amapKey || !amapContainer.value) return
+async function initAmap() {
+  if (props.mapMode !== 'amap' || !props.amapKey.trim() || !amapContainer.value) return
   amapError.value = ''
+  const sig = `${props.amapKey.trim()}|${props.amapSecurityCode.trim()}`
+  if (amapInstance && amapSig && amapSig !== sig) { amapInstance.destroy(); amapInstance = null; amapReady.value = false }
   try {
     const AMap = await loadAmapSdk(props.amapKey, props.amapSecurityCode)
-    const centerWp = props.waypoints[0] || { lng: 104.0668, lat: 30.657 }
-    const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/whitesmoke'
-
+    amapSig = sig
+    const c = props.waypoints[0] || { lng: cityMap.value.bounds.centerLng, lat: cityMap.value.bounds.centerLat }
+    const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'
     if (!amapInstance) {
       amapInstance = new AMap.Map(amapContainer.value, {
-        zoom: 12,
-        zooms: [3, 20],
-        center: [centerWp.lng, centerWp.lat],
-        mapStyle: style,
-        features: ['bg', 'road', 'building'],
-        showLabel: false,
-        viewMode: '2D',
-        rotateEnable: true,
-        touchZoom: true,
-        touchZoomCenter: 0,
-        dragEnable: true,
-        doubleClickZoom: true,
-        animateEnable: true
+        zoom: 12.5, zooms: [10, 18], center: [c.lng, c.lat], mapStyle: style,
+        features: ['bg', 'road', 'building', 'point'], showLabel: true, buildingAnimation: false,
+        viewMode: '2D', rotateEnable: true, touchZoom: true, touchZoomCenter: 0, dragEnable: true, doubleClickZoom: true, animateEnable: true
       })
-
-      const onCameraStart = () => {
-        isInteracting.value = true
-        amapContinuousLock = true
-        kickAmapSync(500)
-      }
-      const onCameraMove = () => {
-        isInteracting.value = true
-        syncAmapProjection()
-        kickAmapSync(220)
-      }
-      const onCameraEnd = () => {
-        amapContinuousLock = false
-        syncAmapProjection()
-        kickAmapSync(180)
-      }
-
-      amapInstance.on('movestart', onCameraStart)
-      amapInstance.on('zoomstart', onCameraStart)
-      amapInstance.on('mapmove', onCameraMove)
-      amapInstance.on('zoomchange', onCameraMove)
-      amapInstance.on('dragging', onCameraMove)
-      amapInstance.on('rotatechange', onCameraMove)
-      amapInstance.on('resize', onCameraMove)
-      amapInstance.on('moveend', onCameraEnd)
-      amapInstance.on('zoomend', onCameraEnd)
-      amapInstance.on('dragend', onCameraEnd)
-      amapInstance.on('complete', () => {
-        amapReady.value = true
-        fitRouteBounds(false)
-        syncAmapProjection()
-      })
-
-      amapReady.value = true
-      fitRouteBounds(false)
-      syncAmapProjection()
+      const onS = () => { isInteracting.value = true; amapLock = true; kickAmap(500) }
+      const onM = () => { isInteracting.value = true; syncAmap(); kickAmap(220) }
+      const onE = () => { amapLock = false; syncAmap(); kickAmap(180) }
+      ;['movestart', 'zoomstart'].forEach(e => amapInstance.on(e, onS))
+      ;['mapmove', 'zoomchange', 'dragging', 'rotatechange', 'resize'].forEach(e => amapInstance.on(e, onM))
+      ;['moveend', 'zoomend', 'dragend'].forEach(e => amapInstance.on(e, onE))
+      amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap() })
+      amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
     } else {
-      amapInstance.setMapStyle(style)
-      amapReady.value = true
-      syncAmapProjection()
+      amapInstance.setMapStyle(style); amapReady.value = true; applyAmapLimit(); syncAmap()
     }
-  } catch (err: any) {
-    amapReady.value = false
-    amapError.value = err?.message || '高德底图加载失败'
-  }
+  } catch (err: any) { amapReady.value = false; amapError.value = err?.message || '高德底图加载失败' }
 }
 
-watch(() => [props.mapMode, props.theme, props.amapKey], () => {
-  if (props.mapMode === 'amap') {
-    initOrUpdateAmap()
+watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode], () => { if (props.mapMode === 'amap') initAmap() })
+watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
+  if (props.mapMode === 'amap' && amapReady.value) {
+    applyAmapLimit(); syncAmap()
+    if (!p || n.split('|')[0] !== p.split('|')[0]) fitRouteBounds(true)
   }
 })
 
-// Re-sync & fit when waypoints list changes (e.g. switching day, importing markdown, optimizing)
-watch(
-  () => props.waypoints.map((w) => `${w.id}:${w.lng}:${w.lat}`).join('|'),
-  (nextSig, prevSig) => {
-    if (props.mapMode === 'amap' && amapReady.value) {
-      syncAmapProjection()
-      if (!prevSig || nextSig.split('|')[0] !== prevSig.split('|')[0]) {
-        fitRouteBounds(true)
-      }
-    }
-  }
-)
-
-// ==================== TACTICAL CAMERA HELPERS & INERTIA ====================
-
-function clampScale(s: number) {
-  return Math.max(0.55, Math.min(6.0, s))
+const clampScale = (s: number) => Math.max(Math.min(0.42, (geoBounds.value.fitScale || 0.42) * 0.85), Math.min(4.8, s))
+function zoomAt(ax: number, ay: number, factor: number) {
+  const cx = stageW.value / 2, cy = stageH.value / 2, ns = clampScale(tacScale.value * factor), r = ns / tacScale.value
+  tacTx.value = (ax - cx) - (ax - cx - tacTx.value) * r; tacTy.value = (ay - cy) - (ay - cy - tacTy.value) * r
+  tacScale.value = ns; clampPan()
 }
-
-function zoomTacticalAt(anchorX: number, anchorY: number, factor: number) {
-  const cx = stageW.value / 2
-  const cy = stageH.value / 2
-  const oldScale = tacScale.value
-  const newScale = clampScale(oldScale * factor)
-  const ratio = newScale / oldScale
-
-  tacTx.value = (anchorX - cx) - (anchorX - cx - tacTx.value) * ratio
-  tacTy.value = (anchorY - cy) - (anchorY - cy - tacTy.value) * ratio
-  tacScale.value = newScale
-}
-
-function stopInertia() {
-  if (inertiaRafId) {
-    window.cancelAnimationFrame(inertiaRafId)
-    inertiaRafId = null
-  }
-}
-
+function stopInertia() { if (inertiaRafId) { cancelAnimationFrame(inertiaRafId); inertiaRafId = null } }
 function startInertia(vx: number, vy: number) {
   stopInertia()
-  let curVx = vx
-  let curVy = vy
   const step = () => {
-    curVx *= 0.92
-    curVy *= 0.92
-    if (Math.hypot(curVx, curVy) < 0.25) {
-      inertiaRafId = null
-      isInteracting.value = false
-      return
-    }
-    tacTx.value += curVx
-    tacTy.value += curVy
-    inertiaRafId = window.requestAnimationFrame(step)
+    vx *= 0.92; vy *= 0.92
+    if (Math.hypot(vx, vy) < 0.25) { inertiaRafId = null; isInteracting.value = false; return }
+    tacTx.value += vx; tacTy.value += vy; clampPan(); inertiaRafId = requestAnimationFrame(step)
   }
-  inertiaRafId = window.requestAnimationFrame(step)
+  inertiaRafId = requestAnimationFrame(step)
 }
 
-// ==================== LONG-PRESS DROP PIN ====================
-
-let longPressTimer: number | null = null
-
-function clearLongPress() {
-  if (longPressTimer !== null) {
-    window.clearTimeout(longPressTimer)
-    longPressTimer = null
-  }
-}
-
-async function handleDropPinAt(clientX: number, clientY: number) {
+let lpTimer: number | null = null
+const clearLP = () => { if (lpTimer !== null) { clearTimeout(lpTimer); lpTimer = null } }
+async function dropPinAt(cx: number, cy: number) {
   if (!stageRef.value) return
-  const rect = stageRef.value.getBoundingClientRect()
-  const sx = clientX - rect.left
-  const sy = clientY - rect.top
-
-  triggerHaptic([16, 30, 12])
-  dropPinRipple.value = { x: sx, y: sy }
-  window.setTimeout(() => {
-    dropPinRipple.value = null
-  }, 680)
-
-  let lng: number
-  let lat: number
-
-  if (props.mapMode === 'amap' && amapInstance && window.AMap) {
-    const lnglat = amapInstance.containerToLngLat(new window.AMap.Pixel(sx, sy))
-    lng = Number(lnglat.lng.toFixed(5))
-    lat = Number(lnglat.lat.toFixed(5))
-  } else {
-    const geo = unprojectTacticalPoint(sx, sy)
-    lng = geo.lng
-    lat = geo.lat
-  }
-
-  let name: string | undefined
-  let address: string | undefined
-  if (props.amapKey) {
-    const geoInfo = await reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode).catch(() => null)
-    if (geoInfo) {
-      name = geoInfo.name
-      address = geoInfo.address
-    }
-  }
-
-  emit('drop-pin', { lng, lat, name, address })
+  const r = stageRef.value.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top
+  haptic([16, 30, 12]); dropPinRipple.value = { x: sx, y: sy }; setTimeout(() => { dropPinRipple.value = null }, 680)
+  const { lng, lat } = props.mapMode === 'amap' && amapInstance && window.AMap
+    ? (() => { const g = amapInstance.containerToLngLat(new window.AMap.Pixel(sx, sy)); return { lng: +g.lng.toFixed(5), lat: +g.lat.toFixed(5) } })()
+    : unprojTac(sx, sy)
+  const geo = props.amapKey ? await reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode).catch(() => null) : null
+  emit('drop-pin', { lng, lat, name: geo?.name, address: geo?.address })
 }
 
-// ==================== BLIP TOUCH (LONG-PRESS TO PICK ICON) ====================
-
-let blipLongPressTimer: number | null = null
-let blipLongPressTriggered = false
-let blipTouchStart = { x: 0, y: 0 }
-
-function onBlipTouchStart(e: TouchEvent, wpId: string) {
-  if (e.touches.length !== 1) {
-    clearBlipLongPress()
-    return
-  }
-  clearLongPress()
-  blipLongPressTriggered = false
-  blipTouchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-  blipLongPressTimer = window.setTimeout(() => {
-    blipLongPressTriggered = true
-    triggerHaptic(18)
-    emit('open-icon-picker', wpId)
-  }, 460)
+let bTimer: number | null = null, bFired = false, bStart = { x: 0, y: 0 }
+const clearBlipLP = () => { if (bTimer !== null) { clearTimeout(bTimer); bTimer = null } }
+function onBlipTouchStart(e: TouchEvent, id: string) {
+  if (e.touches.length !== 1) return clearBlipLP()
+  clearLP(); bFired = false; bStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+  bTimer = window.setTimeout(() => { bFired = true; haptic(18); emit('open-icon-picker', id) }, 460)
 }
-
-function onBlipTouchMove(e: TouchEvent) {
-  if (!blipLongPressTimer || e.touches.length !== 1) return
-  const dist = Math.hypot(
-    e.touches[0].clientX - blipTouchStart.x,
-    e.touches[0].clientY - blipTouchStart.y
-  )
-  if (dist > 10) clearBlipLongPress()
-}
-
-function onBlipTouchEnd() {
-  clearBlipLongPress()
-}
-
-function clearBlipLongPress() {
-  if (blipLongPressTimer !== null) {
-    window.clearTimeout(blipLongPressTimer)
-    blipLongPressTimer = null
-  }
-}
-
-function onBlipClick(wpId: string) {
-  if (blipLongPressTriggered) {
-    blipLongPressTriggered = false
-    return
-  }
-  emit('select-waypoint', wpId)
-}
-
-// ==================== DESKTOP WHEEL & MOUSE PAN ====================
+const onBlipTouchMove = (e: TouchEvent) => { if (bTimer && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - bStart.x, e.touches[0].clientY - bStart.y) > 10) clearBlipLP() }
+const onBlipClick = (id: string) => { if (bFired) { bFired = false; return } emit('select-waypoint', id) }
 
 function onWheel(e: WheelEvent) {
-  if (props.mapMode === 'amap') {
-    kickAmapSync(320)
-    return
-  }
+  if (props.mapMode === 'amap') return kickAmap(320)
   if (!stageRef.value) return
   stopInertia()
-  const rect = stageRef.value.getBoundingClientRect()
-  const ax = e.clientX - rect.left
-  const ay = e.clientY - rect.top
-  const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14
-  zoomTacticalAt(ax, ay, factor)
+  const r = stageRef.value.getBoundingClientRect()
+  zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.14 : 1 / 1.14)
 }
 
 function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
-  const target = e.target as HTMLElement | null
-  const isOnBlip = !!target?.closest('.blip-node')
-
-  if (!isOnBlip) {
-    clearLongPress()
-    const downX = e.clientX
-    const downY = e.clientY
-    longPressTimer = window.setTimeout(() => {
-      handleDropPinAt(downX, downY)
-    }, 560)
-  }
-
+  const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node')
+  if (!onBlip) { clearLP(); lpTimer = window.setTimeout(() => dropPinAt(e.clientX, e.clientY), 560) }
   if (props.mapMode === 'amap') {
-    const cancelMove = (ev: MouseEvent) => {
-      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 8) {
-        clearLongPress()
-      }
-    }
-    const cleanUp = () => {
-      clearLongPress()
-      window.removeEventListener('mousemove', cancelMove)
-      window.removeEventListener('mouseup', cleanUp)
-    }
-    window.addEventListener('mousemove', cancelMove)
-    window.addEventListener('mouseup', cleanUp)
-    return
+    const mv = (ev: MouseEvent) => { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 8) clearLP() }
+    const up = () => { clearLP(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up) }
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); return
   }
-
-  if (isOnBlip) return
-  stopInertia()
-  isInteracting.value = true
-  let lastX = e.clientX
-  let lastY = e.clientY
-  let vx = 0
-  let vy = 0
-
-  const onMove = (ev: MouseEvent) => {
-    const dx = ev.clientX - lastX
-    const dy = ev.clientY - lastY
-    if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) {
-      clearLongPress()
-    }
-    tacTx.value += dx
-    tacTy.value += dy
-    vx = dx
-    vy = dy
-    lastX = ev.clientX
-    lastY = ev.clientY
+  if (onBlip) return
+  stopInertia(); isInteracting.value = true
+  let lx = e.clientX, ly = e.clientY, vx = 0, vy = 0
+  const mv = (ev: MouseEvent) => {
+    const dx = ev.clientX - lx, dy = ev.clientY - ly
+    if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) clearLP()
+    tacTx.value += dx; tacTy.value += dy; clampPan(); vx = dx; vy = dy; lx = ev.clientX; ly = ev.clientY
   }
-
-  const onUp = () => {
-    clearLongPress()
-    window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('mouseup', onUp)
-    if (Math.hypot(vx, vy) > 2) {
-      startInertia(vx, vy)
-    } else {
-      isInteracting.value = false
-    }
+  const up = () => {
+    clearLP(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up)
+    Math.hypot(vx, vy) > 2 ? startInertia(vx, vy) : (isInteracting.value = false)
   }
-
-  window.addEventListener('mousemove', onMove)
-  window.addEventListener('mouseup', onUp)
+  window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up)
 }
 
-// ==================== MOBILE MULTI-TOUCH GESTURE ENGINE ====================
-// Supports:
-// 1. Pinch-to-zoom + Two-finger pan + Two-finger rotate (AMap synced 60fps & Tactical native)
-// 2. Single-finger drag + inertia (Tactical native / AMap synced)
-// 3. Double-tap to zoom in
-// 4. Double-tap-and-drag one-finger zoom (works on BOTH AMap & Tactical!)
-// 5. Two-finger single tap to zoom out (works on BOTH AMap & Tactical!)
-// 6. Long-press to drop pin (with AMap reverse geocoding!)
+let lastTap = { t: 0, x: 0, y: 0 }, dblArmed = false, ofZoom = false, ofY = 0, ofAnc = { x: 0, y: 0 }, ofZ = 12.5, ofS = 1
+let twoTap = false, twoT0 = 0, twoPos: number[] | null = null
+let dragOn = false, dragL = { x: 0, y: 0 }, dragV = { vx: 0, vy: 0 }, tStart = { x: 0, y: 0 }
+let pinch: { mx: number; my: number; d: number; a: number; a0: number; rot: boolean } | null = null
 
-let lastSingleTap = { time: 0, x: 0, y: 0 }
-let doubleTapArmed = false
-let oneFingerZooming = false
-let oneFingerStartY = 0
-let oneFingerAnchor = { x: 0, y: 0 }
-let oneFingerInitZoom = 12
-let oneFingerInitScale = 1
-
-let twoFingerTapCandidate = false
-let twoFingerStartTime = 0
-let twoFingerStartPos: { x0: number; y0: number; x1: number; y1: number } | null = null
-
-let singleDragActive = false
-let singleDragLast = { x: 0, y: 0 }
-let singleDragVel = { vx: 0, vy: 0 }
-let singleStartPos = { x: 0, y: 0 }
-
-let pinchState: {
-  lastMidX: number
-  lastMidY: number
-  lastDist: number
-  lastAngle: number
-  initAngle: number
-  rotationUnlocked: boolean
-} | null = null
-
-function getTouchMetrics(t0: Touch, t1: Touch) {
-  const rect = stageRef.value?.getBoundingClientRect()
-  const ox = rect?.left ?? 0
-  const oy = rect?.top ?? 0
-  const x0 = t0.clientX - ox
-  const y0 = t0.clientY - oy
-  const x1 = t1.clientX - ox
-  const y1 = t1.clientY - oy
-  return {
-    midX: (x0 + x1) / 2,
-    midY: (y0 + y1) / 2,
-    dist: Math.max(1, Math.hypot(x1 - x0, y1 - y0)),
-    angle: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI
-  }
+function tMetrics(t0: Touch, t1: Touch) {
+  const r = stageRef.value?.getBoundingClientRect()
+  const x0 = t0.clientX - (r?.left ?? 0), y0 = t0.clientY - (r?.top ?? 0), x1 = t1.clientX - (r?.left ?? 0), y1 = t1.clientY - (r?.top ?? 0)
+  return { mx: (x0 + x1) / 2, my: (y0 + y1) / 2, d: Math.max(1, Math.hypot(x1 - x0, y1 - y0)), a: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI }
 }
 
 function onTouchStart(e: TouchEvent) {
-  clearLongPress()
-  stopInertia()
-
-  const target = e.target as HTMLElement | null
-  const isOnBlip = !!target?.closest('.blip-node')
-  const now = performance.now()
-
+  clearLP(); stopInertia()
+  const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node'), now = performance.now()
   if (e.touches.length === 1) {
-    const t = e.touches[0]
-    const rect = stageRef.value?.getBoundingClientRect()
-    const sx = t.clientX - (rect?.left ?? 0)
-    const sy = t.clientY - (rect?.top ?? 0)
-
-    singleStartPos = { x: t.clientX, y: t.clientY }
-    singleDragLast = { x: t.clientX, y: t.clientY }
-    singleDragVel = { vx: 0, vy: 0 }
-    twoFingerTapCandidate = false
-    pinchState = null
-
-    // Check if this is the 2nd tap of a double-tap (for double-tap zoom OR one-finger zoom)
-    const dt = now - lastSingleTap.time
-    const distFromLast = Math.hypot(t.clientX - lastSingleTap.x, t.clientY - lastSingleTap.y)
-    if (!isOnBlip && dt < 320 && distFromLast < 38) {
-      doubleTapArmed = true
-      oneFingerZooming = false
-      oneFingerStartY = t.clientY
-      oneFingerAnchor = { x: sx, y: sy }
-      oneFingerInitZoom = amapInstance ? amapInstance.getZoom() : amapZoom.value
-      oneFingerInitScale = tacScale.value
-      return
+    const t = e.touches[0], r = stageRef.value?.getBoundingClientRect()
+    tStart = { x: t.clientX, y: t.clientY }; dragL = { ...tStart }; dragV = { vx: 0, vy: 0 }; twoTap = false; pinch = null
+    if (!onBlip && now - lastTap.t < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 38) {
+      dblArmed = true; ofZoom = false; ofY = t.clientY; ofAnc = { x: t.clientX - (r?.left ?? 0), y: t.clientY - (r?.top ?? 0) }
+      ofZ = amapInstance ? amapInstance.getZoom() : amapZoom.value; ofS = tacScale.value; return
     }
-
-    doubleTapArmed = false
-    oneFingerZooming = false
-
-    // Arm long-press drop-pin on map background
-    if (!isOnBlip) {
-      longPressTimer = window.setTimeout(() => {
-        singleDragActive = false
-        handleDropPinAt(t.clientX, t.clientY)
-      }, 520)
-    }
-
-    if (props.mapMode === 'tactical' && !isOnBlip) {
-      singleDragActive = true
-      isInteracting.value = true
-    } else if (props.mapMode === 'amap') {
-      amapContinuousLock = true
-      kickAmapSync(400)
-    }
+    dblArmed = false; ofZoom = false
+    if (!onBlip) lpTimer = window.setTimeout(() => { dragOn = false; dropPinAt(t.clientX, t.clientY) }, 520)
+    if (props.mapMode === 'tactical' && !onBlip) { dragOn = true; isInteracting.value = true }
+    else if (props.mapMode === 'amap') { amapLock = true; kickAmap(400) }
   } else if (e.touches.length === 2) {
-    // Transition to 2-finger gesture
-    doubleTapArmed = false
-    oneFingerZooming = false
-    oneFingerZoomHud.value = null
-    singleDragActive = false
-
-    const t0 = e.touches[0]
-    const t1 = e.touches[1]
-    twoFingerTapCandidate = true
-    twoFingerStartTime = now
-    twoFingerStartPos = { x0: t0.clientX, y0: t0.clientY, x1: t1.clientX, y1: t1.clientY }
-
-    if (props.mapMode === 'tactical') {
-      isInteracting.value = true
-      const m = getTouchMetrics(t0, t1)
-      pinchState = {
-        lastMidX: m.midX,
-        lastMidY: m.midY,
-        lastDist: m.dist,
-        lastAngle: m.angle,
-        initAngle: m.angle,
-        rotationUnlocked: false
-      }
-    } else if (props.mapMode === 'amap') {
-      isInteracting.value = true
-      amapContinuousLock = true
-      kickAmapSync(500)
-    }
+    dblArmed = false; ofZoom = false; oneFingerZoomHud.value = null; dragOn = false
+    const [t0, t1] = [e.touches[0], e.touches[1]]
+    twoTap = true; twoT0 = now; twoPos = [t0.clientX, t0.clientY, t1.clientX, t1.clientY]; isInteracting.value = true
+    if (props.mapMode === 'tactical') { const m = tMetrics(t0, t1); pinch = { ...m, a0: m.a, rot: false } }
+    else { amapLock = true; kickAmap(500) }
   }
 }
 
 function onTouchMove(e: TouchEvent) {
   if (e.touches.length === 1) {
     const t = e.touches[0]
-    const totalMove = Math.hypot(t.clientX - singleStartPos.x, t.clientY - singleStartPos.y)
-    if (totalMove > 10) clearLongPress()
-
-    // One-Finger Double-Tap-and-Drag Zoom (Both AMap & Tactical!)
-    if (doubleTapArmed) {
-      const dy = t.clientY - oneFingerStartY
-      if (!oneFingerZooming && Math.abs(dy) > 8) {
-        oneFingerZooming = true
-        isInteracting.value = true
-        if (props.mapMode === 'amap' && amapInstance) {
-          amapInstance.setStatus({ dragEnable: false })
-        }
-      }
-      if (oneFingerZooming) {
-        e.preventDefault()
-        e.stopPropagation()
-        oneFingerZoomHud.value = { x: oneFingerAnchor.x, y: Math.max(48, oneFingerAnchor.y - 44) }
-        if (props.mapMode === 'amap' && amapInstance) {
-          const nextZ = Math.max(3, Math.min(20, oneFingerInitZoom + dy * 0.016))
-          amapInstance.setZoom(nextZ, true)
-          syncAmapProjection()
-        } else {
-          const factor = Math.pow(1.0075, dy)
-          const targetScale = clampScale(oneFingerInitScale * factor)
-          zoomTacticalAt(oneFingerAnchor.x, oneFingerAnchor.y, targetScale / tacScale.value)
-        }
+    if (Math.hypot(t.clientX - tStart.x, t.clientY - tStart.y) > 10) clearLP()
+    if (dblArmed) {
+      const dy = t.clientY - ofY
+      if (!ofZoom && Math.abs(dy) > 8) { ofZoom = true; isInteracting.value = true; if (props.mapMode === 'amap' && amapInstance) amapInstance.setStatus({ dragEnable: false }) }
+      if (ofZoom) {
+        e.preventDefault(); e.stopPropagation(); oneFingerZoomHud.value = { x: ofAnc.x, y: Math.max(48, ofAnc.y - 44) }
+        if (props.mapMode === 'amap' && amapInstance) { amapInstance.setZoom(Math.max(10, Math.min(18, ofZ + dy * 0.016)), true); syncAmap() }
+        else zoomAt(ofAnc.x, ofAnc.y, clampScale(ofS * Math.pow(1.0075, dy)) / tacScale.value)
       }
       return
     }
-
-    if (props.mapMode === 'tactical' && singleDragActive) {
+    if (props.mapMode === 'tactical' && dragOn) {
       e.preventDefault()
-      const dx = t.clientX - singleDragLast.x
-      const dy = t.clientY - singleDragLast.y
-      tacTx.value += dx
-      tacTy.value += dy
-      singleDragVel = { vx: dx, vy: dy }
-      singleDragLast = { x: t.clientX, y: t.clientY }
-    } else if (props.mapMode === 'amap') {
-      syncAmapProjection()
-    }
+      const dx = t.clientX - dragL.x, dy = t.clientY - dragL.y
+      tacTx.value += dx; tacTy.value += dy; clampPan(); dragV = { vx: dx, vy: dy }; dragL = { x: t.clientX, y: t.clientY }
+    } else if (props.mapMode === 'amap') syncAmap()
   } else if (e.touches.length === 2) {
-    const t0 = e.touches[0]
-    const t1 = e.touches[1]
-
-    if (twoFingerTapCandidate && twoFingerStartPos) {
-      const d0 = Math.hypot(t0.clientX - twoFingerStartPos.x0, t0.clientY - twoFingerStartPos.y0)
-      const d1 = Math.hypot(t1.clientX - twoFingerStartPos.x1, t1.clientY - twoFingerStartPos.y1)
-      if (d0 > 14 || d1 > 14) {
-        twoFingerTapCandidate = false
-      }
-    }
-
-    if (props.mapMode === 'tactical' && pinchState) {
+    const [t0, t1] = [e.touches[0], e.touches[1]]
+    if (twoTap && twoPos && (Math.hypot(t0.clientX - twoPos[0], t0.clientY - twoPos[1]) > 14 || Math.hypot(t1.clientX - twoPos[2], t1.clientY - twoPos[3]) > 14)) twoTap = false
+    if (props.mapMode === 'tactical' && pinch) {
       e.preventDefault()
-      const m = getTouchMetrics(t0, t1)
-
-      // 1. Pan by midpoint delta
-      tacTx.value += m.midX - pinchState.lastMidX
-      tacTy.value += m.midY - pinchState.lastMidY
-
-      // 2. Pinch zoom anchored at midpoint
-      const scaleFactor = m.dist / pinchState.lastDist
-      zoomTacticalAt(m.midX, m.midY, scaleFactor)
-
-      // 3. Two-finger rotate (with 8deg deadzone so normal pinch stays level)
-      let deltaAngle = m.angle - pinchState.lastAngle
-      if (deltaAngle > 180) deltaAngle -= 360
-      if (deltaAngle < -180) deltaAngle += 360
-      let totalTwist = m.angle - pinchState.initAngle
-      if (totalTwist > 180) totalTwist -= 360
-      if (totalTwist < -180) totalTwist += 360
-
-      if (!pinchState.rotationUnlocked && Math.abs(totalTwist) > 8) {
-        pinchState.rotationUnlocked = true
-      }
-      if (pinchState.rotationUnlocked) {
-        tacRotation.value = Number(((tacRotation.value + deltaAngle) % 360).toFixed(1))
-      }
-
-      pinchState.lastMidX = m.midX
-      pinchState.lastMidY = m.midY
-      pinchState.lastDist = m.dist
-      pinchState.lastAngle = m.angle
-    } else if (props.mapMode === 'amap') {
-      syncAmapProjection()
-    }
+      const m = tMetrics(t0, t1)
+      tacTx.value += m.mx - pinch.mx; tacTy.value += m.my - pinch.my; zoomAt(m.mx, m.my, m.d / pinch.d)
+      const wrap = (v: number) => (v > 180 ? v - 360 : v < -180 ? v + 360 : v)
+      const da = wrap(m.a - pinch.a), tw = wrap(m.a - pinch.a0)
+      if (!pinch.rot && Math.abs(tw) > 8) pinch.rot = true
+      if (pinch.rot) tacRotation.value = +((tacRotation.value + da) % 360).toFixed(1)
+      pinch.mx = m.mx; pinch.my = m.my; pinch.d = m.d; pinch.a = m.a
+    } else if (props.mapMode === 'amap') syncAmap()
   }
 }
 
 function onTouchEnd(e: TouchEvent) {
-  clearLongPress()
+  clearLP()
   const now = performance.now()
-
-  // Complete One-Finger Zoom OR Double-Tap Zoom In
-  if (doubleTapArmed && e.touches.length === 0) {
-    if (oneFingerZooming) {
-      oneFingerZooming = false
-      oneFingerZoomHud.value = null
-      isInteracting.value = false
-      if (props.mapMode === 'amap' && amapInstance) {
-        amapInstance.setStatus({ dragEnable: true })
-        kickAmapSync(240)
-      }
+  if (dblArmed && !e.touches.length) {
+    if (ofZoom) {
+      ofZoom = false; oneFingerZoomHud.value = null; isInteracting.value = false
+      if (props.mapMode === 'amap' && amapInstance) { amapInstance.setStatus({ dragEnable: true }); kickAmap(240) }
     } else {
-      // Quick double-tap -> Zoom In around tap point
-      triggerHaptic(10)
+      haptic(10)
       if (props.mapMode === 'amap' && amapInstance && window.AMap) {
-        const lnglat = amapInstance.containerToLngLat(new window.AMap.Pixel(oneFingerAnchor.x, oneFingerAnchor.y))
         isInteracting.value = true
-        amapInstance.setZoomAndCenter(Math.min(20, amapInstance.getZoom() + 1.2), lnglat, false)
-        kickAmapSync(520)
-      } else {
-        zoomTacticalAt(oneFingerAnchor.x, oneFingerAnchor.y, 1.45)
-      }
+        amapInstance.setZoomAndCenter(Math.min(18, amapInstance.getZoom() + 1.2), amapInstance.containerToLngLat(new window.AMap.Pixel(ofAnc.x, ofAnc.y)), false)
+        kickAmap(520)
+      } else zoomAt(ofAnc.x, ofAnc.y, 1.45)
     }
-    doubleTapArmed = false
-    lastSingleTap = { time: 0, x: 0, y: 0 }
-    return
+    dblArmed = false; lastTap = { t: 0, x: 0, y: 0 }; return
   }
-
-  // Two-Finger Tap -> Zoom Out
-  if (twoFingerTapCandidate && e.touches.length === 0) {
-    twoFingerTapCandidate = false
-    if (now - twoFingerStartTime < 260) {
-      triggerHaptic(10)
-      zoomOut()
-    }
-  }
-
-  if (e.touches.length === 0) {
-    // Record potential first tap for double-tap detection
-    if (e.changedTouches.length === 1) {
-      const ct = e.changedTouches[0]
-      const moveDist = Math.hypot(ct.clientX - singleStartPos.x, ct.clientY - singleStartPos.y)
-      if (moveDist < 12) {
-        lastSingleTap = { time: now, x: ct.clientX, y: ct.clientY }
-      }
-    }
-
-    pinchState = null
-    amapContinuousLock = false
-
-    if (props.mapMode === 'tactical' && singleDragActive) {
-      singleDragActive = false
-      if (Math.hypot(singleDragVel.vx, singleDragVel.vy) > 2.2) {
-        startInertia(singleDragVel.vx, singleDragVel.vy)
-      } else {
-        isInteracting.value = false
-      }
-    } else if (props.mapMode === 'amap') {
-      kickAmapSync(260)
-    } else {
-      isInteracting.value = false
-    }
+  if (twoTap && !e.touches.length) { twoTap = false; if (now - twoT0 < 260) { haptic(10); zoomOut() } }
+  if (!e.touches.length) {
+    if (e.changedTouches.length === 1 && Math.hypot(e.changedTouches[0].clientX - tStart.x, e.changedTouches[0].clientY - tStart.y) < 12)
+      lastTap = { t: now, x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY }
+    pinch = null; amapLock = false
+    if (props.mapMode === 'tactical' && dragOn) {
+      dragOn = false; Math.hypot(dragV.vx, dragV.vy) > 2.2 ? startInertia(dragV.vx, dragV.vy) : (isInteracting.value = false)
+    } else if (props.mapMode === 'amap') kickAmap(260)
+    else isInteracting.value = false
   }
 }
 
-// ==================== LIFECYCLE ====================
-
 onMounted(() => {
   if (stageRef.value) {
-    const rect = stageRef.value.getBoundingClientRect()
-    if (rect.width > 0 && rect.height > 0) {
-      stageW.value = Math.round(rect.width)
-      stageH.value = Math.round(rect.height)
-    }
-    resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (!entry) return
-      const w = Math.round(entry.contentRect.width)
-      const h = Math.round(entry.contentRect.height)
-      if (w > 0 && h > 0) {
-        stageW.value = w
-        stageH.value = h
-        if (props.mapMode === 'amap' && amapInstance) {
-          amapInstance.resize?.()
-          syncAmapProjection()
-        }
-      }
+    const r = stageRef.value.getBoundingClientRect()
+    if (r.width > 0 && r.height > 0) { stageW.value = Math.round(r.width); stageH.value = Math.round(r.height) }
+    resizeObserver = new ResizeObserver(([en]) => {
+      if (!en) return
+      const w = Math.round(en.contentRect.width), h = Math.round(en.contentRect.height)
+      if (w > 0 && h > 0) { stageW.value = w; stageH.value = h; if (props.mapMode === 'amap' && amapInstance) { amapInstance.resize?.(); syncAmap() } }
     })
     resizeObserver.observe(stageRef.value)
   }
-
-  runLightUpAnimation()
-  if (props.mapMode === 'amap') {
-    initOrUpdateAmap()
-  }
+  runLightUp(); scheduleDraw()
+  if (props.mapMode === 'amap') initAmap()
 })
 
 onBeforeUnmount(() => {
-  clearLongPress()
-  clearBlipLongPress()
-  stopInertia()
-  replayTimers.forEach((t) => window.clearTimeout(t))
-  if (amapRafId) {
-    window.cancelAnimationFrame(amapRafId)
-    amapRafId = null
-  }
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
-  }
-  if (amapInstance) {
-    amapInstance.destroy()
-    amapInstance = null
-  }
+  clearLP(); clearBlipLP(); stopInertia(); replayTimers.forEach(clearTimeout)
+  if (drawRafId !== null) cancelAnimationFrame(drawRafId)
+  if (amapRafId !== null) cancelAnimationFrame(amapRafId)
+  resizeObserver?.disconnect(); amapInstance?.destroy()
 })
 </script>
 
 <style scoped>
-.map-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  user-select: none;
-  touch-action: none;
-  -webkit-user-select: none;
-}
-
-.amap-layer,
-.tactical-bg-svg,
-.route-overlay-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.amap-layer {
-  z-index: 1;
-}
-
-.tactical-bg-svg {
-  z-index: 1;
-  will-change: transform;
-}
-
-.route-overlay-svg {
-  z-index: 2;
-  pointer-events: none;
-}
-
-.blip-node {
-  pointer-events: auto;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.36s ease;
-}
-
-.blip-node.visible {
-  opacity: 1;
-}
-
-.pulse-circle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: pulse-ring 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.gta-player-arrow {
-  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.gta-player-arrow.no-transition {
-  transition: none !important;
-}
-
-/* Long-press ripple */
-.drop-pin-ripple {
-  position: absolute;
-  z-index: 12;
-  width: 64px;
-  height: 64px;
-  margin-left: -32px;
-  margin-top: -32px;
-  border-radius: 50%;
-  border: 2.5px solid #A855F7;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.34), rgba(168, 85, 247, 0));
-  pointer-events: none;
-  animation: drop-ripple 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes drop-ripple {
-  0% {
-    transform: scale(0.35);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1.65);
-    opacity: 0;
-  }
-}
-
-.one-finger-zoom-hud {
-  position: absolute;
-  z-index: 15;
-  transform: translate(-50%, -50%);
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 800;
-  color: #E9D5FF;
-  pointer-events: none;
-}
-
-/* Floating Liquid Glass Map Controls */
-.map-controls {
-  position: absolute;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  transition: bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ctrl-group {
-  display: flex;
-  flex-direction: column;
-  border-radius: 16px;
-  overflow: hidden;
-  width: 38px;
-}
-
-.ctrl-item {
-  width: 38px;
-  height: 36px;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s ease;
-}
-
-.ctrl-item:hover {
-  background: var(--glass-bg-hover);
-}
-
-.ctrl-item:active {
-  transform: scale(0.92);
-}
-
-.ctrl-divider {
-  height: 1px;
-  background: var(--divider);
-  margin: 0 6px;
-}
-
-.map-ctrl-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 14px;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.16s ease, background 0.15s ease;
-}
-
-.map-ctrl-btn:hover {
-  background: var(--glass-bg-hover);
-}
-
-.map-ctrl-btn:active {
-  transform: scale(0.92);
-}
-
-.compass-arrow {
-  display: inline-block;
-  font-size: 12px;
-  color: #FB7185;
-  transition: transform 0.1s linear;
-}
-
-.map-hud-badge {
-  position: absolute;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  transition: bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #A855F7;
-  box-shadow: 0 0 8px #A855F7;
-}
-
-.status-dot.online {
-  background: #34D399;
-  box-shadow: 0 0 8px #34D399;
-}
-
-.err-hint {
-  color: #FB7185;
-}
-
-.selected-popover {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 18;
-  width: min(380px, calc(100% - 32px));
-  border-radius: 22px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  transition: bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.pop-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.pop-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.pop-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pop-sub {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tag-pill {
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(168, 85, 247, 0.22);
-  color: #D8B4FE;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.close-x {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 4px;
-}
-
-.pop-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.pop-actions .liquid-pill {
-  flex: 1;
-}
-
-.pop-enter-active,
-.pop-leave-active {
-  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.pop-enter-from,
-.pop-leave-to {
-  opacity: 0;
-  transform: translate(-50%, 16px) scale(0.96);
-}
-
-.pop-mini-enter-active,
-.pop-mini-leave-active,
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.pop-mini-enter-from,
-.pop-mini-leave-to,
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: scale(0.85);
-}
+.map-stage{position:relative;width:100%;height:100%;overflow:hidden;user-select:none;touch-action:none;-webkit-user-select:none;background:#0C1118}
+.map-stage.light{background:#E8EDF3}
+.map-stage.dark.coastal{background:#071320}
+.map-stage.light.coastal{background:#B8DCF2}
+.amap-layer,.tactical-canvas,.route-overlay-svg{position:absolute;inset:0;width:100%;height:100%}
+.amap-layer,.tactical-canvas{z-index:1;display:block}
+.route-overlay-svg{z-index:2;pointer-events:none}
+.blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .36s ease}
+.blip-node.visible{opacity:1}
+.pulse-circle{transform-box:fill-box;transform-origin:center;animation:pulse-ring 1.9s cubic-bezier(.22,1,.36,1) infinite}
+.gta-player-arrow{transition:transform .75s cubic-bezier(.22,1,.36,1);pointer-events:none}
+.gta-player-arrow.no-transition{transition:none!important}
+.drop-pin-ripple{position:absolute;z-index:12;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2.5px solid #A855F7;background:radial-gradient(circle,rgba(168,85,247,.34),rgba(168,85,247,0));pointer-events:none;animation:drop-ripple .65s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes drop-ripple{0%{transform:scale(.35);opacity:1}100%{transform:scale(1.65);opacity:0}}
+.one-finger-zoom-hud{position:absolute;z-index:15;transform:translate(-50%,-50%);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;color:#E9D5FF;pointer-events:none}
+.map-controls{position:absolute;z-index:10;display:flex;flex-direction:column;align-items:center;gap:8px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
+.ctrl-group{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;width:38px}
+.ctrl-item,.map-ctrl-btn{width:38px;border:none;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .15s ease,background .15s ease}
+.ctrl-item{height:36px;background:transparent;font-size:18px;font-weight:600}
+.map-ctrl-btn{height:38px;border-radius:14px;font-size:16px;font-weight:700}
+.ctrl-item:hover,.map-ctrl-btn:hover{background:var(--glass-bg-hover)}
+.ctrl-item:active,.map-ctrl-btn:active{transform:scale(.92)}
+.ctrl-divider{height:1px;background:var(--divider);margin:0 6px}
+.compass-arrow{display:inline-block;font-size:12px;color:#FB7185;transition:transform .1s linear}
+.map-hud-badge{position:absolute;z-index:8;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:11px;font-weight:700;color:var(--text-secondary);transition:bottom .24s cubic-bezier(.22,1,.36,1)}
+.status-dot{width:7px;height:7px;border-radius:50%;background:#A855F7;box-shadow:0 0 8px #A855F7}
+.status-dot.online{background:#34D399;box-shadow:0 0 8px #34D399}
+.err-hint{color:#FB7185}
+.selected-popover{position:absolute;left:50%;transform:translateX(-50%);z-index:18;width:min(380px,calc(100% - 32px));border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
+.pop-head{display:flex;align-items:center;gap:12px}
+.pop-info{flex:1;min-width:0}
+.pop-title{font-size:15px;font-weight:700;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-sub{margin-top:3px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag-pill{padding:1px 6px;border-radius:6px;background:rgba(168,85,247,.22);color:#D8B4FE;font-family:var(--font-mono);font-size:11px;font-weight:700}
+.close-x{background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:14px;padding:4px}
+.pop-actions{display:flex;align-items:center;gap:10px}
+.pop-actions .liquid-pill{flex:1}
+.pop-enter-active,.pop-leave-active{transition:all .24s cubic-bezier(.22,1,.36,1)}
+.pop-enter-from,.pop-leave-to{opacity:0;transform:translate(-50%,16px) scale(.96)}
+.pop-mini-enter-active,.pop-mini-leave-active,.fade-enter-active,.fade-leave-active{transition:opacity .18s ease,transform .18s ease}
+.pop-mini-enter-from,.pop-mini-leave-to,.fade-enter-from,.fade-leave-to{opacity:0;transform:scale(.85)}
 </style>
