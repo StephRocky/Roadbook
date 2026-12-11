@@ -1,5 +1,7 @@
+let loaderMod: any = null
 let loaderPromise: Promise<any> | null = null
 let loadedKey = ''
+let loadedSec = ''
 
 export interface PoiResult {
   name: string
@@ -8,105 +10,94 @@ export interface PoiResult {
   address: string
 }
 
-/** Dynamically load AMap JS API v2.0 with Security JS Code (Serverless / Client-side) */
-export function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
-  if (!apiKey) {
-    return Promise.reject(new Error('未配置高德地图 JS API Key'))
+export function resetAmapLoader() {
+  loaderPromise = null
+  loadedKey = ''
+  loadedSec = ''
+  try {
+    loaderMod?.reset?.()
+  } catch {
+    // ignore
   }
-  if (window.AMap && loadedKey === apiKey) {
-    return Promise.resolve(window.AMap)
-  }
-  if (loaderPromise && loadedKey === apiKey) {
-    return loaderPromise
+}
+
+export async function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
+  const key = apiKey.trim()
+  const sec = securityCode.trim()
+  if (!key) throw new Error('未配置高德地图 JS API Key')
+  if (loaderPromise && loadedKey === key && loadedSec === sec) return loaderPromise
+  if (loadedKey && (loadedKey !== key || loadedSec !== sec)) resetAmapLoader()
+
+  loadedKey = key
+  loadedSec = sec
+  if (sec) window._AMapSecurityConfig = { securityJsCode: sec }
+  else delete window._AMapSecurityConfig
+
+  if (!loaderMod) {
+    const mod = await import('@amap/amap-jsapi-loader')
+    loaderMod = mod.default || mod
   }
 
-  loadedKey = apiKey
-  if (securityCode) {
-    window._AMapSecurityConfig = { securityJsCode: securityCode }
-  }
-
-  loaderPromise = new Promise((resolve, reject) => {
-    const existing = document.getElementById('amap-js-sdk')
-    if (existing) existing.remove()
-
-    const script = document.createElement('script')
-    script.id = 'amap-js-sdk'
-    script.type = 'text/javascript'
-    script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(apiKey)}&plugin=AMap.PlaceSearch,AMap.Geocoder`
-    script.onload = () => {
-      if (window.AMap) resolve(window.AMap)
-      else reject(new Error('高德地图 SDK 加载失败'))
-    }
-    script.onerror = () => reject(new Error('无法加载高德地图脚本，请检查网络或 Key 权限'))
-    document.head.appendChild(script)
-  })
+  loaderPromise = loaderMod
+    .load({ key, version: '2.0', plugins: ['AMap.PlaceSearch', 'AMap.Geocoder'] })
+    .catch((err: any) => {
+      resetAmapLoader()
+      throw new Error(err?.message || '高德地图 SDK 加载失败，请检查 Key、安全密钥或域名白名单')
+    })
 
   return loaderPromise
 }
 
-/** Search POI via AMap JS Plugin (uses user's configured key) */
 export async function searchAmapPoi(
   keyword: string,
   city: string,
   apiKey: string,
   securityCode: string
 ): Promise<PoiResult | null> {
-  if (!apiKey) return null
+  if (!apiKey.trim()) return null
   const AMap = await loadAmapSdk(apiKey, securityCode)
-
   return new Promise((resolve) => {
-    AMap.plugin(['AMap.PlaceSearch'], () => {
-      const placeSearch = new AMap.PlaceSearch({
-        city: city || '全国',
-        pageSize: 3,
-        citylimit: false
-      })
-      placeSearch.search(keyword, (status: string, result: any) => {
-        if (status === 'complete' && result?.poiList?.pois?.length > 0) {
-          const top = result.poiList.pois[0]
-          resolve({
-            name: top.name || keyword,
-            lng: Number(top.location.lng),
-            lat: Number(top.location.lat),
-            address: top.address || top.cityname || ''
-          })
-        } else {
-          resolve(null)
-        }
-      })
-    })
+    new AMap.PlaceSearch({ city: city || '全国', pageSize: 3, citylimit: false }).search(
+      keyword,
+      (status: string, result: any) => {
+        const top = status === 'complete' ? result?.poiList?.pois?.[0] : null
+        resolve(
+          top
+            ? {
+                name: top.name || keyword,
+                lng: Number(top.location.lng),
+                lat: Number(top.location.lat),
+                address: top.address || top.cityname || ''
+              }
+            : null
+        )
+      }
+    )
   })
 }
 
-/** Reverse geocode lng/lat into a readable place name and address via AMap.Geocoder */
 export async function reverseGeocodeAmap(
   lng: number,
   lat: number,
   apiKey: string,
   securityCode: string
 ): Promise<{ name: string; address: string } | null> {
-  if (!apiKey) return null
+  if (!apiKey.trim()) return null
   const AMap = await loadAmapSdk(apiKey, securityCode)
-
   return new Promise((resolve) => {
-    AMap.plugin(['AMap.Geocoder'], () => {
-      const geocoder = new AMap.Geocoder({ radius: 500, extensions: 'all' })
-      geocoder.getAddress([lng, lat], (status: string, result: any) => {
-        if (status === 'complete' && result?.regeocode) {
-          const regeo = result.regeocode
-          const nearestPoi = regeo.pois?.[0]
-          const name =
-            nearestPoi?.name ||
-            regeo.aois?.[0]?.name ||
-            regeo.addressComponent?.township ||
-            regeo.addressComponent?.district ||
-            '地图标点'
-          const address = regeo.formattedAddress || ''
-          resolve({ name, address })
-        } else {
-          resolve(null)
-        }
-      })
-    })
+    new AMap.Geocoder({ radius: 500, extensions: 'all' }).getAddress(
+      [lng, lat],
+      (status: string, result: any) => {
+        const regeo = status === 'complete' ? result?.regeocode : null
+        if (!regeo) return resolve(null)
+        const name =
+          regeo.pois?.[0]?.name ||
+          regeo.aois?.[0]?.name ||
+          regeo.addressComponent?.township ||
+          regeo.addressComponent?.district ||
+          '地图标点'
+        resolve({ name, address: regeo.formattedAddress || '' })
+      }
+    )
   })
 }
