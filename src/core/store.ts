@@ -17,7 +17,7 @@ function loadTrip(): Trip {
 function loadSettings(): AppSettings {
   const def: AppSettings = {
     deepseekApiKey: '', deepseekBaseUrl: 'https://api.deepseek.com', deepseekModel: 'deepseek-chat',
-    amapKey: '', amapSecurityCode: '', keyStorageMode: 'local', mapTheme: 'dark', mapMode: 'tactical'
+    amapKey: '', amapSecurityCode: '', amapStyleId: '', keyStorageMode: 'local', mapTheme: 'dark', mapMode: 'tactical'
   }
   try {
     const prefs = JSON.parse(localStorage.getItem(K_SET) || '{}')

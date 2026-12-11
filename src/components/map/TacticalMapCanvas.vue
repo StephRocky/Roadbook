@@ -98,7 +98,7 @@
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: mapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? 'AMAP 城市详图' : 'GTA 城市矢量图' }} · {{ zoomDisplayText }}</span>
+      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : 'GTA 城市矢量图' }} · {{ zoomDisplayText }}</span>
       <span v-if="amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
@@ -146,11 +146,12 @@ const props = withDefaults(
     mapMode: 'tactical' | 'amap'
     amapKey: string
     amapSecurityCode: string
+    amapStyleId?: string
     replayTick: number
     cityName?: string
     safeInsets?: SafeInsets
   }>(),
-  { cityName: '洛圣都', safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
+  { amapStyleId: '', cityName: '洛圣都', safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
 )
 
 const emit = defineEmits<{
@@ -543,7 +544,10 @@ async function initAmap() {
     const AMap = await loadAmapSdk(props.amapKey, props.amapSecurityCode)
     amapSig = sig
     const c = props.waypoints[0] || { lng: cityMap.value.bounds.centerLng, lat: cityMap.value.bounds.centerLat }
-    const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'
+    const rawStyle = props.amapStyleId?.trim() || ''
+    const style = rawStyle
+      ? (rawStyle.startsWith('amap://styles/') ? rawStyle : `amap://styles/${rawStyle}`)
+      : (props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal')
     if (!amapInstance) {
       amapInstance = new AMap.Map(amapContainer.value, {
         zoom: 12.5, zooms: [10, 18], center: [c.lng, c.lat], mapStyle: style,
@@ -564,7 +568,7 @@ async function initAmap() {
   } catch (err: any) { amapReady.value = false; amapError.value = err?.message || '高德底图加载失败' }
 }
 
-watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode], () => { if (props.mapMode === 'amap') initAmap() }, { flush: 'post' })
+watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode, props.amapStyleId], () => { if (props.mapMode === 'amap') initAmap() }, { flush: 'post' })
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
   const tripChanged = !p || n.split('|')[0] !== p.split('|')[0]
   if (props.mapMode === 'amap' && amapReady.value) {
