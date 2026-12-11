@@ -25,7 +25,7 @@
     <header class="top-hud liquid-glass">
       <div class="hud-left">
         <div class="brand-tag">
-          <span class="brand-dot" /><span class="brand-name">WAYPOINT</span>
+          <span class="brand-dot" /><span class="brand-name">RoadBook</span>
           <button class="brand-city mono" title="切换城市 / 新建空白地图" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }} ▾</button>
         </div>
         <div class="day-tabs">
@@ -33,13 +33,13 @@
             <button class="day-tab" @click="store.setActiveDay(d.id)">Day {{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
             <button v-if="store.state.trip.days.length > 1" type="button" class="day-del-btn" :title="`删除 Day ${d.dayIndex}`" @click.stop="askDeleteDay(d)">×</button>
           </div>
-          <button class="day-tab add-day" title="新增一天日程" @click="store.addDay()">+</button>
+          <button v-if="store.state.trip.days.length < MAX_DAYS" class="day-tab add-day" title="新增一天日程" @click="store.addDay()">+</button>
         </div>
       </div>
 
       <div class="hud-right">
         <span class="stat-chip mono">{{ store.checkedCount.value }}/{{ store.totalCount.value }} 已打卡 · {{ store.activeDayDistanceKm.value }} km</span>
-        <button class="liquid-pill primary" @click="store.optimizeCurrentDay()">⚡ 最优排线</button>
+        <button class="liquid-pill primary" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
         <button class="liquid-pill" @click="store.triggerReplay()">▶ 点亮重播</button>
         <button class="liquid-pill" @click="$emit('open-poster')">🖼 导出海报</button>
         <button class="liquid-pill" @click="aiOpen = !aiOpen">✦ DeepSeek</button>
@@ -50,10 +50,10 @@
     <aside class="left-sidebar liquid-glass">
       <div class="sidebar-head">
         <div>
-          <div class="trip-title">{{ store.activeDay.value?.title }}</div>
+          <div class="trip-title">{{ store.state.trip.title || `${store.state.trip.city}行程` }}</div>
           <div class="trip-date mono">{{ store.activeDay.value?.date }}</div>
         </div>
-        <button class="liquid-btn" @click="$emit('open-markdown')">MD 导入/导出</button>
+        <button class="liquid-btn" @click="$emit('open-markdown')">行程导入/导出</button>
       </div>
 
       <TransitionGroup name="wp-move" tag="div" class="waypoint-list">
@@ -74,14 +74,8 @@
               <span v-if="wp.checkedInAt" class="pill done mono">✓ {{ wp.checkedInAt }}</span>
             </div>
             <div v-if="wp.note" class="wp-note">{{ wp.note }}</div>
-            <div class="wp-ops">
-              <button class="mini-op" @click.stop="$emit('open-edit-waypoint', wp.id)">编辑</button>
-              <button class="mini-op" @click.stop="store.setStartWaypoint(wp.id)">{{ wp.isStart ? '取消起点' : '设为起点' }}</button>
-              <button class="mini-op" @click.stop="store.setEndWaypoint(wp.id)">{{ wp.isEnd ? '取消终点' : '设为终点' }}</button>
-              <button class="mini-op danger" @click.stop="store.removeWaypoint(wp.id)">移除</button>
-            </div>
           </div>
-          <button class="checkin-btn" :class="{ done: wp.checkedIn }" :title="wp.checkedIn ? '取消打卡' : '点击打卡'" @click.stop="store.toggleCheckIn(wp.id)">{{ wp.checkedIn ? '✓' : '打卡' }}</button>
+          <button class="delete-btn" title="删除地点" @click.stop="store.removeWaypoint(wp.id)">删除</button>
         </div>
       </TransitionGroup>
 
@@ -102,7 +96,10 @@ import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import QuickAddPlace from '@/components/glass/QuickAddPlace.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
+import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useTripViewActions } from '@/core/useTripViewActions'
+
+const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 defineProps<{ pickingLabel?: string | null }>()
@@ -144,7 +141,7 @@ const selectAndFocus = (id: string) => { store.state.selectedWaypointId = id; ma
 .trip-title{font-size:16px;font-weight:700}
 .trip-date{font-size:11.5px;color:var(--text-muted);margin-top:2px}
 .waypoint-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding-right:4px}
-.wp-card{display:flex;align-items:flex-start;gap:10px;padding:11px;border-radius:18px;background:var(--badge-bg);border:1px solid var(--divider);cursor:pointer;transition:all .18s}
+.wp-card{display:flex;align-items:center;gap:10px;padding:11px;border-radius:18px;background:var(--badge-bg);border:1px solid var(--divider);cursor:pointer;transition:all .18s}
 .wp-card:hover{border-color:var(--glass-border)}
 .wp-card.selected{border-color:var(--gta-gps);background:rgba(168,85,247,.14)}
 .wp-card.checked{border-color:rgba(52,211,153,.42)}
@@ -160,12 +157,10 @@ const selectAndFocus = (id: string) => { store.state.selectedWaypointId = id; ma
 .pill.time{background:rgba(168,85,247,.22);color:#E9D5FF}
 .pill.done{background:rgba(52,211,153,.18);color:#34D399}
 .wp-note{margin-top:4px;font-size:11.5px;color:var(--text-secondary);line-height:1.4}
-.wp-ops{margin-top:7px;display:flex;gap:8px}
-.mini-op{background:transparent;border:none;padding:0;font-size:11px;color:var(--text-muted);cursor:pointer}
-.mini-op:hover{color:var(--text-primary)}
-.mini-op.danger:hover{color:#FB7185}
-.checkin-btn{padding:6px 10px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid var(--glass-border);background:var(--glass-bg);color:var(--text-primary);cursor:pointer;flex-shrink:0}
-.checkin-btn.done{background:#10B981;border-color:#34D399;color:#052E16}
+.delete-btn{padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid rgba(251,113,133,.5);background:rgba(244,63,94,.2);color:#FDA4AF;cursor:pointer;flex-shrink:0;transition:all .16s}
+.delete-btn:hover{background:#F43F5E;border-color:#FB7185;color:#fff}
+:global([data-theme="light"]) .delete-btn{background:rgba(244,63,94,.12);border-color:rgba(225,29,72,.38);color:#E11D48}
+:global([data-theme="light"]) .delete-btn:hover{background:#E11D48;border-color:#E11D48;color:#fff}
 .right-drawer{position:absolute;top:84px;right:16px;bottom:54px;width:360px;z-index:16;border-radius:26px;padding:16px}
 .slide-right-enter-active,.slide-right-leave-active{transition:all .26s cubic-bezier(.22,1,.36,1)}
 .slide-right-enter-from,.slide-right-leave-to{opacity:0;transform:translateX(28px)}

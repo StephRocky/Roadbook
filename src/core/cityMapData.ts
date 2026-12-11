@@ -196,7 +196,7 @@ function buildProcedural(cityName: string, wps: Waypoint[], center?: { lng: numb
   ;[[0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[1,1,1],[-1,1,1],[1,-1,1],[-1,-1,1]].forEach(([ox, oy, st]) => tryPlace(cx + ox * stepX, cy + oy * stepY, st, st ? .08 : .22))
 
   labels.push(
-    { id: 'lc', lng: r5(cx), lat: r5(cy + sy * 1.6), text: `${cityName || '战术城'}核心区`, kind: 'district', lod: 0 },
+    { id: 'lc', lng: r5(cx), lat: r5(cy + sy * 1.6), text: `${cityName || '模拟城'}核心区`, kind: 'district', lod: 0 },
     { id: 'lr', lng: r5(cx), lat: r5(cy + ringRy), text: '城市环线快速路', kind: 'road', lod: 1 },
     { id: 'lp', lng: r5(cx - rx * .52), lat: r5(cy + ry * .44), text: '生态绿地公园', kind: 'park', lod: 1 },
     { id: 'lh', lng: r5(hillX), lat: r5(hillY), text: '山地风景区', kind: 'district', lod: 1 }

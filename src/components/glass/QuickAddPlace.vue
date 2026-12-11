@@ -1,8 +1,8 @@
 <template>
   <div ref="rootRef" class="qa-wrap" :class="`place-${placement}`" @keydown.esc="panelOpen = false">
     <form class="qa-form" @submit.prevent="handleSearch" @touchstart.stop>
-      <input v-model="keyword" class="liquid-input qa-input" :placeholder="placeholder || (canSearchPoi ? '输入地点名搜索候选并添加…' : '输入地点名回车快加…')" @input="onInput" />
-      <button type="submit" class="liquid-btn accent qa-btn" :disabled="loading || !keyword.trim()" :title="canSearchPoi ? '搜索候选地点' : '快速添加'">
+      <input v-model="keyword" :maxlength="QUERY_MAX" :disabled="isDayFull" class="liquid-input qa-input" :placeholder="isDayFull ? `今日已达上限（最多 ${MAX_WP} 个地点）` : (placeholder || (canSearchPoi ? '输入地点名搜索候选并添加…' : '输入地点名回车快加…'))" @input="onInput" />
+      <button type="submit" class="liquid-btn accent qa-btn" :disabled="isDayFull || loading || !keyword.trim()" :title="isDayFull ? `每天最多添加 ${MAX_WP} 个地点` : (canSearchPoi ? '搜索候选地点' : '快速添加')">
         <span v-if="loading" class="qa-spin" aria-hidden="true" />
         <span v-else>{{ canSearchPoi ? '🔍' : '+' }}</span>
       </button>
@@ -36,6 +36,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import { isLosSantosCity } from '@/core/amapGuard'
+import { validateField } from '@/core/inputGuard'
+import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { PoiResult } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 
@@ -43,6 +45,9 @@ withDefaults(defineProps<{ placement?: 'up' | 'down'; placeholder?: string }>(),
 const emit = defineEmits<{ (e: 'added', waypointId?: string): void }>()
 
 const store = useTripStore()
+const QUERY_MAX = SECURITY_CONFIG.fields.placeSearchQuery.maxLength
+const MAX_WP = SECURITY_CONFIG.limits.maxWaypointsPerDay
+const isDayFull = computed(() => store.totalCount.value >= MAX_WP)
 const rootRef = ref<HTMLElement | null>(null)
 const keyword = ref(''), searchedKeyword = ref(''), candidates = ref<PoiResult[]>([])
 const panelOpen = ref(false), loading = ref(false), adding = ref(false)
@@ -51,8 +56,11 @@ const canSearchPoi = computed(() => !!store.state.settings.amapKey.trim() && !is
 const onInput = () => { if (!keyword.value.trim()) { candidates.value = []; panelOpen.value = false } }
 
 async function handleSearch() {
-  const q = keyword.value.trim()
-  if (!q || loading.value || adding.value) return
+  if (loading.value || adding.value) return
+  if (isDayFull.value) { store.showToast(`每天最多添加 ${MAX_WP} 个行程地点`); return }
+  const check = validateField(keyword.value, 'placeSearchQuery', { required: true })
+  if (!check.ok) { store.showToast(check.error); return }
+  const q = check.value
   if (!canSearchPoi.value) return addPlace(q, Number.NaN, Number.NaN, undefined, '手动添加坐标点', true)
   loading.value = true; searchedKeyword.value = q
   try {

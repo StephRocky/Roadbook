@@ -3,10 +3,10 @@ export const AGENT_SKILL_FILENAME = 'waypoint-roadbook-skill.md'
 export function getAgentSkillMarkdown(): string {
   return `---
 name: waypoint-roadbook-planner
-description: 将用户的旅行想法规划为 WAYPOINT 战术路书地图可直接导入的规范 Markdown 行程文档（支持时间锚点、20 枚战术图标、起终点与高德 GCJ-02 坐标）。
+description: 将用户的旅行想法规划为 WAYPOINT 路书地图可直接导入的规范 Markdown 行程文档（支持时间锚点、20 枚图标、起终点与高德 GCJ-02 坐标）。
 ---
 
-# WAYPOINT 战术路书生成规范（AI Agent Skill）
+# WAYPOINT 路书生成规范（RoadBook Skill）
 
 当用户向你咨询旅游攻略、行程规划或路线修改时，请先用自然对话确认城市、天数、节奏与必去地点；在输出最终行程时，**必须严格遵守下方 Markdown 协议**，以便用户直接复制/下载并粘贴进 WAYPOINT 地图应用一键点亮路线。
 

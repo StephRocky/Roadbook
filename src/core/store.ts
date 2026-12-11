@@ -3,6 +3,19 @@ import { createDefaultAmapTrip, isAmapValidCoord, isFictionalCityName, isLosSant
 import { CITY_PRESETS, resolveCityCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { totalRouteDistanceKm } from './geo'
+import {
+  isValidGlobalCoord,
+  isValidIsoDate,
+  safeJsonParse,
+  sanitizeIconKey,
+  sanitizeSettings,
+  sanitizeTimeConstraint,
+  sanitizeTrip,
+  sliceChars,
+  validateField,
+  validateMarkdownPayload
+} from './inputGuard'
+import { SECURITY_CONFIG } from './securityConfig'
 import type { ActiveAppMode, AppSettings, ChatMessage, GtaIconKey, Trip, Waypoint } from './types'
 
 const K_TAC = 'waypoint_gta_trip_v3', K_AMAP = 'waypoint_amap_trip_v1', K_SET = 'waypoint_gta_settings_v1', K_SEC = 'waypoint_gta_secrets_v1'
@@ -10,19 +23,14 @@ const tripKey = (m: 'tactical' | 'amap') => (m === 'amap' ? K_AMAP : K_TAC)
 const loadAmap = () => import('./services/amap')
 
 function parseTrip(raw: string | null): Trip | null {
-  if (!raw) return null
-  try {
-    const p = JSON.parse(raw) as Trip
-    if (p?.days?.length && p.days.every(d => Array.isArray(d?.waypoints))) {
-      const wps = p.days.flatMap(d => d.waypoints)
-      if ((p.city || '').includes('洛圣都') && wps.length) {
-        const avg = wps.reduce((s, w) => s + w.lng, 0) / wps.length
-        if (avg > 70 && avg < 140) p.city = p.title === '我的城市漫游计划' ? '成都' : '自定义城市'
-      }
-      return p
-    }
-  } catch {}
-  return null
+  const p = safeJsonParse<Trip>(raw, SECURITY_CONFIG.payload.maxStorageTripBytes)
+  if (!p?.days?.length || !p.days.every(d => Array.isArray(d?.waypoints))) return null
+  const wps = p.days.flatMap(d => d.waypoints)
+  if ((p.city || '').includes('洛圣都') && wps.length) {
+    const avg = wps.reduce((s, w) => s + Number(w.lng || 0), 0) / wps.length
+    if (avg > 70 && avg < 140) p.city = p.title === '我的城市漫游计划' ? '成都' : '自定义城市'
+  }
+  return sanitizeTrip(p)
 }
 
 function loadTrip(mode: 'tactical' | 'amap'): Trip {
@@ -39,10 +47,10 @@ function loadTrip(mode: 'tactical' | 'amap'): Trip {
 function loadSettings(): AppSettings {
   const def: AppSettings = { deepseekApiKey: '', deepseekBaseUrl: 'https://api.deepseek.com', deepseekModel: 'deepseek-chat', amapKey: '', amapSecurityCode: '', keyStorageMode: 'local', mapTheme: 'dark', mapMode: 'tactical' }
   try {
-    const p = JSON.parse(localStorage.getItem(K_SET) || '{}')
+    const p = safeJsonParse<Record<string, unknown>>(localStorage.getItem(K_SET), 32_768) || {}
     const mode: 'local' | 'session' = p.keyStorageMode === 'session' ? 'session' : 'local'
-    const s = JSON.parse((mode === 'session' ? sessionStorage : localStorage).getItem(K_SEC) || '{}')
-    return { ...def, ...p, keyStorageMode: mode, deepseekApiKey: s.deepseekApiKey ?? p.deepseekApiKey ?? '', amapKey: s.amapKey ?? p.amapKey ?? '', amapSecurityCode: s.amapSecurityCode ?? p.amapSecurityCode ?? '' }
+    const s = safeJsonParse<Record<string, unknown>>((mode === 'session' ? sessionStorage : localStorage).getItem(K_SEC), 32_768) || {}
+    return sanitizeSettings(p, s, def)
   } catch { return def }
 }
 
@@ -68,7 +76,7 @@ const state = reactive({
   replayTick: 0,
   toast: '',
   aiLoading: false,
-  chatMessages: [{ id: 'welcome_1', role: 'assistant', timestamp: '09:00', content: '雷达已上线。把你的零散攻略直接发给我，或告诉我“下午3点要看演出 / 晚上想看夜景”，我会结合高德坐标和时空平衡算法为你排好最优路线。' }] as ChatMessage[]
+  chatMessages: [{ id: 'welcome_1', role: 'assistant', timestamp: '09:00', content: '你好！直接告诉我你想去的地点或时间安排，我会帮你规划更顺路的行程。' }] as ChatMessage[]
 })
 if (!state.activeDayId && state.trip.days.length) state.activeDayId = state.trip.days[0].id
 
@@ -131,7 +139,7 @@ export function useTripStore() {
     state.settings.deepseekApiKey = state.settings.amapKey = state.settings.amapSecurityCode = ''
     setMapMode('tactical'); (await loadAmap()).resetAmapLoader()
     try { localStorage.removeItem(K_SEC); sessionStorage.removeItem(K_SEC) } catch {}
-    showToast('已清空所有本地保存的密钥并切回离线底图')
+    showToast('已清空所有本地保存的密钥并切回离线模拟地图')
   }
 
   function toggleCheckIn(id: string) {
@@ -146,72 +154,148 @@ export function useTripStore() {
   }
   const setStartWaypoint = (id: string) => setAnchor(id, 'isStart')
   const setEndWaypoint = (id: string) => setAnchor(id, 'isEnd')
-  const updateWaypointIcon = (id: string, key: GtaIconKey) => { const wp = activeDay.value?.waypoints.find(w => w.id === id); if (wp) { wp.iconKey = key; showToast(`已切换「${wp.name}」图标`) } }
+  const updateWaypointIcon = (id: string, key: GtaIconKey) => {
+    const wp = activeDay.value?.waypoints.find(w => w.id === id)
+    if (wp) { wp.iconKey = sanitizeIconKey(key, wp.iconKey); showToast(`已切换「${wp.name}」图标`) }
+  }
   const removeWaypoint = (id: string) => { if (!activeDay.value) return; activeDay.value.waypoints = activeDay.value.waypoints.filter(w => w.id !== id); if (state.selectedWaypointId === id) state.selectedWaypointId = null }
 
   async function addWaypoint(partial: Omit<Waypoint, 'id'>, autoGeocode = false): Promise<boolean> {
     const day = activeDay.value; if (!day) return false
+    if (day.waypoints.length >= SECURITY_CONFIG.limits.maxWaypointsPerDay) {
+      showToast(`每天最多添加 ${SECURITY_CONFIG.limits.maxWaypointsPerDay} 个行程地点`)
+      return false
+    }
+    const nameCheck = validateField(partial.name, 'waypointName', { required: true })
+    if (!nameCheck.ok) { showToast(nameCheck.error); return false }
+    const noteCheck = validateField(partial.note || '', 'waypointNote', { required: false })
+    if (!noteCheck.ok) { showToast(noteCheck.error); return false }
+    const addrCheck = validateField(partial.address || '', 'waypointAddress', { required: false })
+    if (!addrCheck.ok) { showToast(addrCheck.error); return false }
+
     const isAmap = state.settings.mapMode === 'amap'
-    let { lng, lat, address = '' } = partial
+    let { lng, lat } = partial
+    let address = addrCheck.value
     if ((autoGeocode || !Number.isFinite(lng) || !Number.isFinite(lat)) && !isLosSantosCity(state.trip.city, day.waypoints) && state.settings.amapKey.trim()) {
-      const poi = await (await loadAmap()).searchAmapPoi(partial.name, state.trip.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
-      if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = poi.address }
+      const poi = await (await loadAmap()).searchAmapPoi(nameCheck.value, state.trip.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+      if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = poi.address.slice(0, SECURITY_CONFIG.fields.waypointAddress.maxLength) }
     }
     if (isAmap) {
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) { showToast(`高德底图未检索到「${partial.name}」，请换个关键词、长按地图标点或编辑选点兜底`); return false }
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) { showToast(`高德底图未检索到「${nameCheck.value}」，请换个关键词、长按地图标点或编辑选点兜底`); return false }
       if (!isAmapValidCoord(lng, lat)) { showToast('高德底图仅支持中国境内合法坐标，已拦截虚拟/越界坐标'); return false }
     } else if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
       const base = day.waypoints[day.waypoints.length - 1] || state.trip.center || resolveCityCenter(state.trip.city)
       lng = +(base.lng + (Math.random() - .5) * .024).toFixed(5); lat = +(base.lat + (Math.random() - .5) * .018).toFixed(5)
+    } else if (!isValidGlobalCoord(lng, lat)) {
+      showToast('坐标数值超出合法经纬度范围')
+      return false
     }
     if (partial.isStart) day.waypoints.forEach(w => { w.isStart = false })
     if (partial.isEnd) day.waypoints.forEach(w => { w.isEnd = false })
-    const wp: Waypoint = { ...partial, id: `wp_${Math.random().toString(36).slice(2, 9)}`, lng, lat, address }
+    const wp: Waypoint = {
+      ...partial,
+      id: `wp_${Math.random().toString(36).slice(2, 9)}`,
+      name: nameCheck.value,
+      note: noteCheck.value,
+      address,
+      iconKey: sanitizeIconKey(partial.iconKey, 'landmark'),
+      timeConstraint: sanitizeTimeConstraint(partial.timeConstraint),
+      lng,
+      lat,
+      isStart: Boolean(partial.isStart),
+      isEnd: Boolean(partial.isEnd && !partial.isStart)
+    }
     day.waypoints.push(wp); state.selectedWaypointId = wp.id; showToast(`坐标点「${wp.name}」已点亮`)
     return true
   }
 
   function updateWaypoint(id: string, patch: Partial<Omit<Waypoint, 'id'>>): boolean {
     const day = activeDay.value, wp = day?.waypoints.find(w => w.id === id); if (!day || !wp) return false
-    if (state.settings.mapMode === 'amap' && patch.lng !== undefined && patch.lat !== undefined && !isAmapValidCoord(patch.lng, patch.lat)) { showToast('高德底图仅支持中国境内合法坐标，已拦截虚拟/越界坐标'); return false }
-    if (patch.isStart) day.waypoints.forEach(w => { if (w.id !== id) w.isStart = false })
-    if (patch.isEnd) day.waypoints.forEach(w => { if (w.id !== id) w.isEnd = false })
-    Object.assign(wp, patch)
+    const safePatch: Partial<Omit<Waypoint, 'id'>> = { ...patch }
+    if (patch.name !== undefined) {
+      const c = validateField(patch.name, 'waypointName', { required: true })
+      if (!c.ok) { showToast(c.error); return false }
+      safePatch.name = c.value
+    }
+    if (patch.note !== undefined) {
+      const c = validateField(patch.note, 'waypointNote', { required: false })
+      if (!c.ok) { showToast(c.error); return false }
+      safePatch.note = c.value
+    }
+    if (patch.address !== undefined) {
+      const c = validateField(patch.address, 'waypointAddress', { required: false })
+      if (!c.ok) { showToast(c.error); return false }
+      safePatch.address = c.value
+    }
+    if (patch.iconKey !== undefined) safePatch.iconKey = sanitizeIconKey(patch.iconKey, wp.iconKey)
+    if (patch.timeConstraint !== undefined) safePatch.timeConstraint = sanitizeTimeConstraint(patch.timeConstraint)
+    if (patch.lng !== undefined && patch.lat !== undefined) {
+      if (state.settings.mapMode === 'amap' && !isAmapValidCoord(patch.lng, patch.lat)) { showToast('高德底图仅支持中国境内合法坐标，已拦截虚拟/越界坐标'); return false }
+      if (!isValidGlobalCoord(patch.lng, patch.lat)) { showToast('坐标数值超出合法经纬度范围'); return false }
+    }
+    if (safePatch.isStart) day.waypoints.forEach(w => { if (w.id !== id) w.isStart = false })
+    if (safePatch.isEnd) day.waypoints.forEach(w => { if (w.id !== id) w.isEnd = false })
+    Object.assign(wp, safePatch)
     if (wp.checkedIn && !wp.checkedInAt) wp.checkedInAt = nowHHMM()
     if (!wp.checkedIn) wp.checkedInAt = undefined
     state.selectedWaypointId = wp.id; showToast(`已更新「${wp.name}」信息`)
     return true
   }
 
-  async function createBlankCityTrip(cityName: string, daysCount = 1, customTitle?: string, startDate?: string): Promise<boolean> {
-    const city = cityName.trim() || '厦门'
+  async function createBlankCityTrip(cityName: string, daysCount = 1, customTitle?: string, startDate?: string, explicitCenter?: { lng: number; lat: number }): Promise<boolean> {
+    const cityCheck = validateField(cityName || '厦门', 'cityName', { required: true })
+    if (!cityCheck.ok) { showToast(cityCheck.error); return false }
+    const city = cityCheck.value
+
+    const titleCheck = validateField(customTitle || '', 'tripTitle', { required: false })
+    if (!titleCheck.ok) { showToast(titleCheck.error); return false }
+
     if (state.settings.mapMode === 'amap' && isFictionalCityName(city)) { showToast(`高德底图仅支持真实城市，已拦截虚构城市「${city}」`); return false }
-    let center = resolveCityCenter(city)
+    let center = explicitCenter && isAmapValidCoord(explicitCenter.lng, explicitCenter.lat) ? explicitCenter : resolveCityCenter(city)
     const clean = city.replace(/市$/, '')
-    if (!CITY_PRESETS.some(c => c.name === clean || clean.includes(c.name) || c.name.includes(clean)) && !isLosSantosCity(city, []) && state.settings.amapKey.trim()) {
+    if (!explicitCenter && !CITY_PRESETS.some(c => c.name === clean || clean.includes(c.name) || c.name.includes(clean)) && !isLosSantosCity(city, []) && state.settings.amapKey.trim()) {
       const poi = await (await loadAmap()).searchAmapPoi(city, city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
       if (poi && isAmapValidCoord(poi.lng, poi.lat)) center = { lng: poi.lng, lat: poi.lat }
     }
-    const baseIso = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : fmtIso(new Date())
-    const days = Array.from({ length: Math.max(1, Math.min(7, Math.round(daysCount) || 1)) }, (_, i) => ({
-      id: `day_${Date.now()}_${i + 1}`, dayIndex: i + 1, date: addDaysIso(baseIso, i), title: `${city}探索 Day ${i + 1}`, waypoints: []
+    const baseIso = startDate && isValidIsoDate(startDate) ? startDate : fmtIso(new Date())
+    const clampedDays = Math.max(
+      SECURITY_CONFIG.limits.minInitialDays,
+      Math.min(SECURITY_CONFIG.limits.maxInitialDays, Math.round(daysCount) || 1)
+    )
+    const days = Array.from({ length: clampedDays }, (_, i) => ({
+      id: `day_${Date.now()}_${i + 1}`,
+      dayIndex: i + 1,
+      date: addDaysIso(baseIso, i),
+      title: sliceChars(`${city}探索 Day ${i + 1}`, SECURITY_CONFIG.fields.dayTitle.maxLength),
+      waypoints: []
     }))
-    state.trip = { id: `trip_${Date.now()}`, title: customTitle?.trim() || `${city}自由探索行程`, city, center, createdAt: days[0].date, days }
+    const finalTitle = titleCheck.value || sliceChars(`${city}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
+    state.trip = { id: `trip_${Date.now()}`, title: finalTitle, city, center, createdAt: days[0].date, days }
     state.activeDayId = days[0].id; state.selectedWaypointId = null; state.replayTick++
     showToast(`已切换至「${city}」空白地图，可自增点亮地点`)
     return true
   }
 
   function setTripStartDate(iso: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !state.trip.days.length) return
+    if (!isValidIsoDate(iso) || !state.trip.days.length) { showToast('请选择有效的出发日期'); return }
     state.trip.days.forEach((d, i) => { d.date = addDaysIso(iso, i) }); state.trip.createdAt = iso
     showToast(state.trip.days.length > 1 ? `已更新 Day 1 为 ${iso}，后续 ${state.trip.days.length - 1} 天已自动顺延` : `已更新 Day 1 日期为 ${iso}`)
   }
 
   function addDay() {
+    if (state.trip.days.length >= SECURITY_CONFIG.limits.maxDaysPerTrip) {
+      showToast(`单次行程最多支持 ${SECURITY_CONFIG.limits.maxDaysPerTrip} 天`)
+      return
+    }
     const idx = (state.trip.days[state.trip.days.length - 1]?.dayIndex ?? 0) + 1
     const first = state.trip.days[0]?.date || fmtIso(new Date())
-    const day = { id: `day_${Date.now()}_${idx}`, dayIndex: idx, date: addDaysIso(first, state.trip.days.length), title: `${state.trip.city}探索 Day ${idx}`, waypoints: [] }
+    const day = {
+      id: `day_${Date.now()}_${idx}`,
+      dayIndex: idx,
+      date: addDaysIso(first, state.trip.days.length),
+      title: sliceChars(`${state.trip.city}探索 Day ${idx}`, SECURITY_CONFIG.fields.dayTitle.maxLength),
+      waypoints: []
+    }
     state.trip.days.push(day); state.activeDayId = day.id; state.selectedWaypointId = null; showToast(`已新增 Day ${idx}`)
   }
 
@@ -226,23 +310,43 @@ export function useTripStore() {
   }
 
   async function optimizeCurrentDay(): Promise<string> {
-    const day = activeDay.value; if (!day) return '无有效行程'
+    const day = activeDay.value; if (!day) return '暂无可优化的行程'
+    if (day.waypoints.length <= 2) {
+      const msg = '至少需要 3 个地点才能优化路线'
+      showToast(msg); return msg
+    }
     const before = day.waypoints.map(w => w.id).join(',')
     const { optimizeDayWaypoints } = await import('./routeOptimizer')
     const res = optimizeDayWaypoints(day.waypoints)
     day.waypoints = [...res.optimized]; state.replayTick++
-    const msg = before !== day.waypoints.map(w => w.id).join(',') ? `行程顺序已重排 · ${res.summary}` : `当前已是较优顺序 · ${res.summary}`
+    const changed = before !== day.waypoints.map(w => w.id).join(',')
+    const msg = changed
+      ? (res.afterKm < res.beforeKm ? `已为你优化路线，总路程 ${res.beforeKm} km → ${res.afterKm} km` : `已为你重新安排顺路顺序，总路程 ${res.afterKm} km`)
+      : '当前路线已经很顺路了'
     showToast(msg); return msg
   }
 
   const triggerReplay = () => { state.replayTick++; showToast('正在重播坐标点亮动画') }
 
   async function importMarkdown(md: string): Promise<{ ok: boolean; error?: string }> {
+    const payloadCheck = validateMarkdownPayload(md)
+    if (!payloadCheck.ok) { showToast(payloadCheck.error); return { ok: false, error: payloadCheck.error } }
+
     const { parseMarkdownToTrip } = await import('./markdownParser')
-    const parsed = parseMarkdownToTrip(md, state.trip.city)
+    const parsed = parseMarkdownToTrip(payloadCheck.value, state.trip.city)
     if (!parsed.days.length) { const error = '未能解析出有效日程，请检查 Markdown 格式'; showToast(error); return { ok: false, error } }
+    if (parsed.days.length > SECURITY_CONFIG.limits.maxDaysPerTrip) {
+      const error = `导入失败：单次行程最多支持 ${SECURITY_CONFIG.limits.maxDaysPerTrip} 天（当前包含 ${parsed.days.length} 天）`
+      showToast(error); return { ok: false, error }
+    }
+    const overDay = parsed.days.find(d => d.waypoints.length > SECURITY_CONFIG.limits.maxWaypointsPerDay)
+    if (overDay) {
+      const error = `导入失败：Day ${overDay.dayIndex} 包含 ${overDay.waypoints.length} 个地点，超过每日上限（最多 ${SECURITY_CONFIG.limits.maxWaypointsPerDay} 个）`
+      showToast(error); return { ok: false, error }
+    }
+
     const all = parsed.days.flatMap(d => d.waypoints)
-    const coordLines = md.split(/\r?\n/).filter(l => /\(-?\d+\.\d+\s*,\s*-?\d+\.\d+\)/.test(l))
+    const coordLines = payloadCheck.value.split(/\r?\n/).filter(l => /\(-?\d+\.\d+\s*,\s*-?\d+\.\d+\)/.test(l))
     const explicit = new Set(all.filter(w => coordLines.some(l => l.includes(w.name))).map(w => w.id))
     const missing = all.filter(w => !explicit.has(w.id))
 
@@ -256,7 +360,7 @@ export function useTripStore() {
           if (poi && isAmapValidCoord(poi.lng, poi.lat)) { w.lng = poi.lng; w.lat = poi.lat; if (!w.address) w.address = poi.address } else bad.push(w.name)
         }))
         if (bad.length) {
-          const error = `高德底图已拦截导入：以下地点未匹配到中国境内合法真实坐标：${bad.join('、')}。请核对地名、补充经纬度，或切回「离线战术图」模式导入。`
+          const error = `高德底图已拦截导入：以下地点未匹配到中国境内合法真实坐标：${bad.join('、')}。请核对地名、补充经纬度，或切回「离线模拟地图」模式导入。`
           showToast(`已拦截 ${bad.length} 个未识别地点`); return { ok: false, error }
         }
       }
@@ -269,8 +373,9 @@ export function useTripStore() {
       )
     }
 
-    state.trip = parsed; state.activeDayId = parsed.days[0].id; state.selectedWaypointId = null; state.replayTick++
-    showToast(`已导入「${parsed.title}」(${parsed.days.length} 天)`)
+    const cleanTrip = sanitizeTrip(parsed)
+    state.trip = cleanTrip; state.activeDayId = cleanTrip.days[0].id; state.selectedWaypointId = null; state.replayTick++
+    showToast(`已导入「${cleanTrip.title}」(${cleanTrip.days.length} 天)`)
     return { ok: true }
   }
 
@@ -278,12 +383,23 @@ export function useTripStore() {
     const demo = createDemoTrip()
     try { localStorage.setItem(K_TAC, JSON.stringify(demo)) } catch {}
     state.settings.mapMode = 'tactical'; state.trip = demo; state.activeDayId = demo.days[0].id; state.selectedWaypointId = null; state.replayTick++
-    showToast('已切回离线底图并重置为洛圣都 48H 示例行程')
+    showToast('已切回离线模拟地图并重置为洛圣都 48H 示例行程')
+  }
+
+  function pushChatMessage(msg: ChatMessage) {
+    state.chatMessages.push(msg)
+    const max = SECURITY_CONFIG.limits.maxChatMessages
+    if (state.chatMessages.length > max) {
+      state.chatMessages.splice(1, state.chatMessages.length - max)
+    }
   }
 
   async function sendAiPrompt(text: string) {
-    const q = text.trim(); if (!q || state.aiLoading || !activeDay.value) return
-    state.chatMessages.push({ id: `m${Date.now()}`, role: 'user', content: q, timestamp: nowHHMM() })
+    if (state.aiLoading || !activeDay.value) return
+    const check = validateField(text, 'aiPrompt', { required: true })
+    if (!check.ok) { showToast(check.error); return }
+    const q = check.value
+    pushChatMessage({ id: `m${Date.now()}`, role: 'user', content: q, timestamp: nowHHMM() })
     state.aiLoading = true
     try {
       const { runDeepSeekCopilot } = await import('./services/deepseek')
@@ -291,9 +407,10 @@ export function useTripStore() {
         city: state.trip.city, currentDay: activeDay.value, settings: state.settings,
         onAddOrUpdateWaypoint: wp => addWaypoint(wp, false), onOptimizeCurrentDay: optimizeCurrentDay
       })
-      state.chatMessages.push({ id: `m${Date.now() + 1}`, role: 'assistant', content: res.reply, timestamp: nowHHMM(), toolLogs: res.toolLogs })
+      pushChatMessage({ id: `m${Date.now() + 1}`, role: 'assistant', content: res.reply, timestamp: nowHHMM(), toolLogs: res.toolLogs })
     } catch (err: any) {
-      state.chatMessages.push({ id: `m${Date.now() + 1}`, role: 'assistant', content: `调度异常：${err?.message || '请检查 DeepSeek API Key 与网络连通性'}`, timestamp: nowHHMM() })
+      const errMsg = err?.name === 'AbortError' ? '请求超时，请稍后重试' : (err?.message || '请检查 DeepSeek API Key 与网络连通性')
+      pushChatMessage({ id: `m${Date.now() + 1}`, role: 'assistant', content: `规划异常：${errMsg}`, timestamp: nowHHMM() })
     } finally { state.aiLoading = false }
   }
 

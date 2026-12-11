@@ -50,7 +50,7 @@ function solveTsp(nodes: Waypoint[], start?: Waypoint, end?: Waypoint): Waypoint
 
 export function optimizeDayWaypoints(wps: Waypoint[]) {
   const beforeKm = totalRouteDistanceKm(wps)
-  if (wps.length <= 2) return { optimized: [...wps], beforeKm, afterKm: beforeKm, summary: '点位不足 3 个，保持当前顺序。' }
+  if (wps.length <= 2) return { optimized: [...wps], beforeKm, afterKm: beforeKm, summary: '至少需要 3 个地点才能优化路线' }
 
   const start = wps.find((w) => w.isStart)
   const end = wps.find((w) => w.isEnd && w.id !== start?.id)
@@ -63,7 +63,7 @@ export function optimizeDayWaypoints(wps: Waypoint[]) {
     if (!soft.length) {
       const opt = [...(start ? [start] : []), ...solveTsp(free, start, end), ...(end ? [end] : [])]
       const afterKm = totalRouteDistanceKm(opt)
-      return { optimized: opt, beforeKm, afterKm, summary: `已完成纯空间 TSP 顺路排线，总距离 ${beforeKm} km → ${afterKm} km。` }
+      return { optimized: opt, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
     }
     const buckets: Record<TimeSlot, Waypoint[]> = { morning: [], noon: [], afternoon: [], evening: [], night: [] }
     for (const s of soft) buckets[s.timeConstraint.slot || 'afternoon'].push(s)
@@ -81,7 +81,7 @@ export function optimizeDayWaypoints(wps: Waypoint[]) {
     }
     if (end) out.push(end)
     const afterKm = totalRouteDistanceKm(out)
-    return { optimized: out, beforeKm, afterKm, summary: `已兼顾软时段偏好（上午/夜游等）与空间顺路优化：${beforeKm} km → ${afterKm} km。` }
+    return { optimized: out, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
   }
 
   const segs: Waypoint[][] = Array.from({ length: hard.length + 1 }, () => [])
@@ -108,5 +108,5 @@ export function optimizeDayWaypoints(wps: Waypoint[]) {
   }
   if (end) out.push(end)
   const afterKm = totalRouteDistanceKm(out)
-  return { optimized: out, beforeKm, afterKm, summary: `已锁定 ${hard.length} 个硬时间锚点并完成分段 TSP 排线：${beforeKm} km → ${afterKm} km。` }
+  return { optimized: out, beforeKm, afterKm, summary: `总路程 ${beforeKm} km → ${afterKm} km` }
 }

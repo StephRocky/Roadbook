@@ -16,7 +16,7 @@ const mk = (rows: Row[]): Waypoint[] =>
 export function createDemoTrip(): Trip {
   return {
     id: 'trip_los_santos_gta_demo_10x',
-    title: '洛圣都 48H 战术漫游档案',
+    title: '洛圣都 48H 漫游档案',
     city: '洛圣都',
     center: { lng: -118.275, lat: 34.038 },
     createdAt: '2026-12-11T09:00:00.000Z',
@@ -24,7 +24,7 @@ export function createDemoTrip(): Trip {
       {
         id: 'day_1', dayIndex: 1, date: '2026-12-12', title: '西海岸日落与市中心行动',
         waypoints: mk([
-          ['wp_ls_101','洛圣都国际机场 (LSIA)','airport',-118.3412,33.9545,'南洛圣都 · LSIA 航站楼','航班落地，提取载具开启战术雷达',{ type:'hard', time:'09:30', label:'09:30' },'09:34',1],
+          ['wp_ls_101','洛圣都国际机场 (LSIA)','airport',-118.3412,33.9545,'南洛圣都 · LSIA 航站楼','航班落地，提取载具开启城市漫游',{ type:'hard', time:'09:30', label:'09:30' },'09:34',1],
           ['wp_ls_102','罗克福德山安全屋','hotel',-118.3185,34.0684,'罗克福德山 · 遗产大道 84 号','停放载具、更换装备并休整补给',{ type:'none' },'10:18'],
           ['wp_ls_103','德尔佩罗码头 & 维斯普奇海滩','nature',-118.3885,34.0342,'西海岸 · 德尔佩罗木栈道','太平洋海风、摩天轮与沙滩漫步',{ type:'soft', slot:'morning', label:'上午' }],
           ['wp_ls_104','澎湃汉堡（罗克福德大道店）','snack',-118.3082,34.0628,'罗克福德大道 · 商业中心','双层芝士堡与经典奶昔能量补给',{ type:'soft', slot:'noon', label:'中午' }],

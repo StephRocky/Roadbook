@@ -1,4 +1,6 @@
 import { resolveCityCenter } from './cityPresets'
+import { sanitizeField, sliceChars } from './inputGuard'
+import { SECURITY_CONFIG } from './securityConfig'
 import type { Trip, Waypoint } from './types'
 
 export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
@@ -20,7 +22,9 @@ export function isFictionalCityName(city: string): boolean {
 export function isAmapValidCoord(lng: number, lat: number): boolean {
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false
   if (lng === 0 && lat === 0) return false
-  return lng >= 72 && lng <= 136 && lat >= 3 && lat <= 55
+  const [minLng, maxLng] = SECURITY_CONFIG.geo.amapChinaLng
+  const [minLat, maxLat] = SECURITY_CONFIG.geo.amapChinaLat
+  return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat
 }
 
 export function validateTripStaticForAmap(
@@ -30,14 +34,14 @@ export function validateTripStaticForAmap(
   if (isFictionalCityName(trip.city)) {
     return {
       ok: false,
-      reason: `高德底图仅支持真实城市，已拦截虚构城市「${trip.city}」的行程。如需使用虚拟地图请切换至离线战术底图。`
+      reason: `高德底图仅支持真实城市，已拦截虚构城市「${trip.city}」的行程。如需使用虚拟地图请切换至离线模拟地图。`
     }
   }
   const allWps = trip.days.flatMap((d) => d.waypoints)
   if (isLosSantosCity(trip.city, allWps)) {
     return {
       ok: false,
-      reason: '检测到洛圣都虚拟坐标，高德底图已拦截导入。请切回离线战术底图后导入，或改用真实城市坐标。'
+      reason: '检测到洛圣都虚拟坐标，高德底图已拦截导入。请切回离线模拟地图后导入，或改用真实城市坐标。'
     }
   }
   for (const wp of allWps) {
@@ -53,12 +57,12 @@ export function validateTripStaticForAmap(
 }
 
 export function createDefaultAmapTrip(cityName = '广州'): Trip {
-  const city = cityName.trim() || '广州'
+  const city = sanitizeField(cityName, 'cityName') || '广州'
   const today = new Date()
   const day1Date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   return {
     id: `trip_amap_blank_${Date.now()}`,
-    title: `${city}自由探索行程`,
+    title: sliceChars(`${city}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
     city,
     center: resolveCityCenter(city),
     createdAt: day1Date,
@@ -67,7 +71,7 @@ export function createDefaultAmapTrip(cityName = '广州'): Trip {
         id: `day_blank_${Date.now()}_1`,
         dayIndex: 1,
         date: day1Date,
-        title: `${city}探索 Day 1`,
+        title: sliceChars(`${city}探索 Day 1`, SECURITY_CONFIG.fields.dayTitle.maxLength),
         waypoints: []
       }
     ]

@@ -1,9 +1,7 @@
 <template>
   <div class="app-root">
-    <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
     <component
       :is="isMobile ? MobileView : DesktopView"
-      v-else
       :picking-label="pickingLabel"
       @open-settings="settingsOpen = true"
       @open-markdown="markdownOpen = true"
@@ -17,6 +15,7 @@
     />
 
     <SettingsModal v-if="settingsOpen" @close="settingsOpen = false" @open-icons="settingsOpen = false; iconsOpen = true" />
+    <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
     <MarkdownModal v-if="markdownOpen" @close="markdownOpen = false" />
     <PosterModal v-if="posterOpen" @close="posterOpen = false" />
     <CitySwitchModal v-if="citySwitchOpen" @close="citySwitchOpen = false" />

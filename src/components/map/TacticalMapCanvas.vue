@@ -73,7 +73,7 @@
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: effectiveMapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 暗黑战术图' : 'AMAP 浅色战术图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
+      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 深色地图' : 'AMAP 浅色地图') : '离线模拟地图' }} · {{ zoomDisplayText }}</span>
       <span v-if="effectiveMapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
@@ -189,9 +189,17 @@ function syncHud() {
 
 function runLightUp() {
   replayTimers.forEach(clearTimeout); replayTimers = []
+  if (!props.waypoints.length) { visibleCount.value = 0; isReplaying.value = false; scheduleDraw(); return }
   visibleCount.value = 0; isReplaying.value = true; scheduleDraw()
+  const stepMs = 700, startDelay = 280
   props.waypoints.forEach((_, i) => {
-    replayTimers.push(window.setTimeout(() => { visibleCount.value = i + 1; if (i === props.waypoints.length - 1) { isReplaying.value = false; scheduleDraw() } }, 160 * (i + 1)))
+    replayTimers.push(window.setTimeout(() => {
+      visibleCount.value = i + 1
+      scheduleDraw()
+      if (i === props.waypoints.length - 1) {
+        replayTimers.push(window.setTimeout(() => { isReplaying.value = false; scheduleDraw() }, 420))
+      }
+    }, startDelay + stepMs * i))
   })
 }
 watch(() => props.replayTick, runLightUp)
@@ -291,18 +299,29 @@ function getBakedLayer(cm: typeof compiledMap.value, theme: 'dark' | 'light', lo
 
 const waypointMeta = computed(() => props.waypoints.map((wp, idx) => ({ wp, idx, icon: GTA_ICONS[wp.iconKey] || GTA_ICONS.custom, labelW: Math.min(180, Math.max(66, wp.name.length * 12 + 22)) })))
 const segmentKms = computed(() => { const l = props.waypoints, o: string[] = []; for (let i = 0; i < l.length - 1; i++) o.push(haversineKm(l[i], l[i + 1]).toFixed(1)); return o })
-const lastCheckedIdx = computed(() => { let k = -1; props.waypoints.forEach((w, i) => { if (w.checkedIn) k = i }); return k })
+const checkedSig = computed(() => props.waypoints.map(w => (w.checkedIn ? '1' : '0')).join(''))
 const nextTargetIndex = computed(() => props.waypoints.findIndex(w => !w.checkedIn))
 const selectedWaypoint = computed(() => props.waypoints.find(w => w.id === props.selectedWaypointId) || null)
 const mapControlsStyle = computed(() => ({ right: `${Math.max(14, insets.value.right - 10)}px`, bottom: `${Math.max(54, insets.value.bottom + 42)}px` }))
 const hudBadgeStyle = computed(() => ({ right: `${Math.max(14, insets.value.right - 10)}px`, bottom: `${Math.max(14, insets.value.bottom + 8)}px` }))
 const popoverStyle = computed(() => ({ bottom: `${Math.max(24, insets.value.bottom + 14)}px` }))
 
-function traceCurve(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], count: number) {
+function segBezier(pts: { x: number; y: number }[], i: number) {
+  const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]
+  const t = 0.2
+  return {
+    p1, p2,
+    cp1x: p1.x + (p2.x - p0.x) * t, cp1y: p1.y + (p2.y - p0.y) * t,
+    cp2x: p2.x - (p3.x - p1.x) * t, cp2y: p2.y - (p3.y - p1.y) * t
+  }
+}
+function traceFixedSpline(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], count: number) {
   if (count < 2) return
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y)
-  for (let i = 0; i < count - 1; i++) { const a = pts[i], b = pts[i + 1]; ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2) }
-  ctx.lineTo(pts[count - 1].x, pts[count - 1].y)
+  for (let i = 0; i < count - 1; i++) {
+    const s = segBezier(pts, i)
+    ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y)
+  }
 }
 
 function drawFrame() {
@@ -365,30 +384,48 @@ function drawFrame() {
     }
   }
 
-  // Draw route curves + distance pills + player arrow directly on Canvas (0 SVG/VDOM cost)
-  if (pts.length > 1) {
+  // Draw fixed spline route (zero branching) colored per-segment by endpoint check-in state
+  const drawCount = isReplaying.value ? Math.min(visibleCount.value, pts.length) : pts.length
+  if (drawCount > 1) {
     ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'
-    traceCurve(ctx, pts, pts.length)
-    ctx.strokeStyle = 'rgba(168,85,247,.26)'; ctx.lineWidth = 13; ctx.setLineDash([]); ctx.stroke()
+    traceFixedSpline(ctx, pts, drawCount)
+    ctx.strokeStyle = 'rgba(168,85,247,.22)'; ctx.lineWidth = 13; ctx.setLineDash([]); ctx.stroke()
     ctx.strokeStyle = 'rgba(10,12,15,.88)'; ctx.lineWidth = 10; ctx.stroke()
-    ctx.strokeStyle = '#A855F7'; ctx.lineWidth = 5.2; ctx.setLineDash(isReplaying.value ? [12, 8] : []); ctx.stroke()
-    if (lastCheckedIdx.value > 0) {
-      const n = Math.min(lastCheckedIdx.value + 1, pts.length)
-      traceCurve(ctx, pts, n)
-      ctx.setLineDash([]); ctx.strokeStyle = 'rgba(52,211,153,.28)'; ctx.lineWidth = 13; ctx.stroke()
-      const grad = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[n - 1].x, pts[n - 1].y)
-      grad.addColorStop(0, '#34D399'); grad.addColorStop(1, '#38BDF8')
-      ctx.strokeStyle = grad; ctx.lineWidth = 5.6; ctx.stroke()
+
+    const dash = isReplaying.value ? [12, 8] : []
+    for (let i = 0; i < drawCount - 1; i++) {
+      const s = segBezier(pts, i)
+      const aDone = !!props.waypoints[i]?.checkedIn, bDone = !!props.waypoints[i + 1]?.checkedIn
+      ctx.beginPath(); ctx.moveTo(s.p1.x, s.p1.y); ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y)
+      if (aDone && bDone) {
+        ctx.setLineDash([]); ctx.strokeStyle = 'rgba(52,211,153,.28)'; ctx.lineWidth = 13; ctx.stroke()
+        const grad = ctx.createLinearGradient(s.p1.x, s.p1.y, s.p2.x, s.p2.y)
+        grad.addColorStop(0, '#34D399'); grad.addColorStop(1, '#38BDF8')
+        ctx.strokeStyle = grad
+      } else if (aDone !== bDone) {
+        const grad = ctx.createLinearGradient(s.p1.x, s.p1.y, s.p2.x, s.p2.y)
+        grad.addColorStop(0, aDone ? '#34D399' : '#A855F7')
+        grad.addColorStop(1, bDone ? '#34D399' : '#A855F7')
+        ctx.strokeStyle = grad
+      } else {
+        ctx.strokeStyle = '#A855F7'
+      }
+      ctx.setLineDash(dash); ctx.lineWidth = 5.4; ctx.stroke()
     }
+
     ctx.setLineDash([]); ctx.font = '700 10px SF Mono,Menlo,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const dark = props.theme === 'dark', kms = segmentKms.value
-    for (let i = 0; i < pts.length - 1; i++) {
+    for (let i = 0; i < drawCount - 1; i++) {
       if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) < 68) continue
-      const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2
+      const s = segBezier(pts, i)
+      const mx = 0.125 * s.p1.x + 0.375 * s.cp1x + 0.375 * s.cp2x + 0.125 * s.p2.x
+      const my = 0.125 * s.p1.y + 0.375 * s.cp1y + 0.375 * s.cp2y + 0.125 * s.p2.y
+      const segDone = !!props.waypoints[i]?.checkedIn && !!props.waypoints[i + 1]?.checkedIn
       ctx.beginPath(); ctx.roundRect(mx - 26, my - 11, 52, 20, 10)
       ctx.fillStyle = dark ? 'rgba(13,17,23,.82)' : 'rgba(255,255,255,.88)'; ctx.fill()
-      ctx.strokeStyle = 'rgba(168,85,247,.45)'; ctx.lineWidth = 1; ctx.stroke()
-      ctx.fillStyle = dark ? '#E9D5FF' : '#6B21A8'; ctx.fillText(`${kms[i]}km`, mx, my - .5)
+      ctx.strokeStyle = segDone ? 'rgba(52,211,153,.55)' : 'rgba(168,85,247,.45)'; ctx.lineWidth = 1; ctx.stroke()
+      ctx.fillStyle = segDone ? (dark ? '#6EE7B7' : '#047857') : (dark ? '#E9D5FF' : '#6B21A8')
+      ctx.fillText(`${kms[i]}km`, mx, my - .5)
     }
     ctx.restore()
   }
@@ -399,11 +436,10 @@ function drawFrame() {
     if (el) el.setAttribute('transform', `translate(${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)})`)
   }
 
-  // Draw GTA player directional arrow
-  if (pts.length) {
-    const idx = Math.max(0, lastCheckedIdx.value), cur = pts[idx], nxt = pts[Math.min(idx + 1, pts.length - 1)], prv = pts[Math.max(idx - 1, 0)]
-    let dx = nxt.x - cur.x, dy = nxt.y - cur.y
-    if (Math.abs(dx) < .5 && Math.abs(dy) < .5) { dx = cur.x - prv.x; dy = cur.y - prv.y }
+  // Draw directional arrow anchored at start waypoint
+  if (pts.length > 1) {
+    const cur = pts[0], nxt = pts[1]
+    const dx = nxt.x - cur.x, dy = nxt.y - cur.y
     ctx.save(); ctx.translate(cur.x, cur.y); ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2)
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-24, -48); ctx.arc(0, 0, 54, -Math.PI / 2 - .46, -Math.PI / 2 + .46); ctx.closePath()
     ctx.fillStyle = 'rgba(56,189,248,.24)'; ctx.fill()
@@ -415,7 +451,7 @@ function drawFrame() {
 }
 
 const scheduleDraw = () => { if (drawRafId === null) drawRafId = requestAnimationFrame(drawFrame) }
-watch([compiledMap, () => props.theme, effectiveMapMode, stageW, stageH, waypointMeta, lastCheckedIdx, amapReady], scheduleDraw, { flush: 'post' })
+watch([compiledMap, () => props.theme, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
   const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = cam.s
@@ -693,7 +729,7 @@ onBeforeUnmount(() => {
 .amap-tactical-veil{z-index:1;pointer-events:none;background-image:linear-gradient(to right,rgba(148,163,184,.045) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,.045) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.06) 0%,rgba(7,12,20,.36) 100%);background-size:64px 64px,64px 64px,100% 100%}
 .map-stage.light .amap-tactical-veil{background-image:linear-gradient(to right,rgba(15,23,42,.03) 1px,transparent 1px),linear-gradient(to bottom,rgba(15,23,42,.03) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.03) 0%,rgba(15,23,42,.08) 100%)}
 .route-overlay-svg{z-index:2;pointer-events:none}
-.blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .36s ease}
+.blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .48s cubic-bezier(.22,1,.36,1)}
 .blip-node.visible{opacity:1}
 .pulse-circle{transform-box:fill-box;transform-origin:center;animation:pulse-ring 1.9s cubic-bezier(.22,1,.36,1) infinite}
 .drop-pin-ripple{position:absolute;z-index:12;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2.5px solid #A855F7;background:radial-gradient(circle,rgba(168,85,247,.34),rgba(168,85,247,0));pointer-events:none;animation:drop-ripple .65s cubic-bezier(.22,1,.36,1) forwards}

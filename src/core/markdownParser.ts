@@ -1,5 +1,7 @@
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import { resolveCityCenter } from './cityPresets'
+import { isValidIsoDate, sanitizeField, sanitizeIconKey, sanitizeTimeConstraint, sliceChars } from './inputGuard'
+import { SECURITY_CONFIG } from './securityConfig'
 import type { DayPlan, GtaIconKey, TimeConstraint, TimeSlot, Trip } from './types'
 
 const SLOTS: Record<string, [TimeSlot, string]> = {
@@ -35,26 +37,38 @@ export function exportTripToMarkdown(trip: Trip): string {
 }
 
 export const getBlankMarkdownTemplate = (city = '广州') => {
-  const c = city.trim() || '广州'
+  const c = sanitizeField(city, 'cityName') || '广州'
   const today = new Date().toISOString().slice(0, 10)
-  return `# ${c}自由探索行程\n> 城市: ${c} | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - ${today} ${c}探索 Day 1\n`
+  return `# ${sliceChars(`${c}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)}\n> 城市: ${c} | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - ${today} ${c}探索 Day 1\n`
 }
 
 export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Trip {
-  let title = '自定义战术行程', city = fallbackCity, day: DayPlan | null = null
+  let title = '自定义行程', city = sanitizeField(fallbackCity, 'cityName') || '洛圣都', day: DayPlan | null = null
   const days: DayPlan[] = []
   const today = () => new Date().toISOString().slice(0, 10)
   const fenced = md.match(/```(?:markdown|md)?\s*\r?\n([\s\S]*?)```/i)
   const raw = fenced ? fenced[1] : md
 
-  for (const line of raw.split(/\r?\n/).map((l) => l.trim())) {
+  for (const line of raw.split(/\r?\n/).slice(0, SECURITY_CONFIG.payload.maxMarkdownLines).map((l) => l.trim())) {
     if (!line) continue
-    if (line.startsWith('# ')) { title = line.slice(2).trim(); continue }
-    if (line.startsWith('>')) { const m = line.match(/城市[:：]\s*([^|\s]+)/); if (m) city = m[1].trim(); continue }
+    if (line.startsWith('# ')) {
+      title = sanitizeField(line.slice(2), 'tripTitle') || title
+      continue
+    }
+    if (line.startsWith('>')) {
+      const m = line.match(/城市[:：]\s*([^|\s]+)/)
+      if (m) {
+        const cleanCity = sanitizeField(m[1], 'cityName')
+        if (cleanCity) city = cleanCity
+      }
+      continue
+    }
     if (line.startsWith('## ')) {
       const dm = line.slice(3).trim().match(/Day\s*(\d+)\s*[-—]?\s*(\d{4}-\d{2}-\d{2})?\s*(.*)/i)
       const idx = dm ? Number(dm[1]) : days.length + 1
-      day = { id: uid('day'), dayIndex: idx, date: dm?.[2] || today(), title: dm?.[3]?.trim() || `第 ${idx} 天`, waypoints: [] }
+      const dateStr = dm?.[2] && isValidIsoDate(dm[2]) ? dm[2] : today()
+      const dayTitle = sanitizeField(dm?.[3] || '', 'dayTitle') || `第 ${idx} 天`
+      day = { id: uid('day'), dayIndex: idx, date: dateStr, title: dayTitle, waypoints: [] }
       days.push(day)
       continue
     }
@@ -67,10 +81,14 @@ export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Tri
 
     let note = ''
     const pi = body.indexOf('|')
-    if (pi !== -1) { note = body.slice(pi + 1).trim(); body = body.slice(0, pi).trim() }
+    if (pi !== -1) { note = sanitizeField(body.slice(pi + 1), 'waypointNote'); body = body.slice(0, pi).trim() }
 
     let checkedInAt: string | undefined
-    body = body.replace(/\(打卡\s*([^)]+)\)/, (_, t) => { checkedInAt = t.trim(); return '' }).trim()
+    body = body.replace(/\(打卡\s*([^)]+)\)/, (_, t) => {
+      const cleanT = String(t).trim()
+      if (/^\d{1,2}:\d{2}$/.test(cleanT)) checkedInAt = cleanT
+      return ''
+    }).trim()
 
     const n = day.waypoints.length
     const base = resolveCityCenter(city)
@@ -82,17 +100,36 @@ export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Tri
     body = body.replace(/\[(起点|终点)\]/g, '').trim()
 
     let iconKey: GtaIconKey | undefined
-    body = body.replace(/#([a-z]+)/i, (_, k) => { iconKey = k.toLowerCase() as GtaIconKey; return '' }).trim()
-
-    let tc: TimeConstraint = { type: 'none' }
-    body = body.replace(/@([^\s]+)/, (_, tok) => {
-      if (/^\d{1,2}:\d{2}$/.test(tok)) tc = { type: 'hard', time: tok, label: tok }
-      else { const s = SLOTS[tok]; tc = s ? { type: 'soft', slot: s[0], label: s[1] } : { type: 'soft', slot: 'afternoon', label: tok } }
+    body = body.replace(/#([a-z]+)/i, (_, k) => {
+      const candidate = String(k).toLowerCase()
+      if (SECURITY_CONFIG.allowlists.iconKeys.includes(candidate)) iconKey = candidate as GtaIconKey
       return ''
     }).trim()
 
-    const name = body || '未命名坐标点'
-    day.waypoints.push({ id: uid('wp'), name, iconKey: iconKey || inferGtaIcon(name, note), lng, lat, note, timeConstraint: tc, checkedIn, checkedInAt, isStart, isEnd })
+    let tc: TimeConstraint = { type: 'none' }
+    body = body.replace(/@([^\s]+)/, (_, tok) => {
+      if (/^\d{1,2}:\d{2}$/.test(tok)) tc = sanitizeTimeConstraint({ type: 'hard', time: tok, label: tok })
+      else {
+        const s = SLOTS[tok]
+        tc = sanitizeTimeConstraint(s ? { type: 'soft', slot: s[0], label: s[1] } : { type: 'soft', slot: 'afternoon', label: tok })
+      }
+      return ''
+    }).trim()
+
+    const name = sanitizeField(body, 'waypointName') || '未命名地点'
+    day.waypoints.push({
+      id: uid('wp'),
+      name,
+      iconKey: sanitizeIconKey(iconKey, inferGtaIcon(name, note)),
+      lng,
+      lat,
+      note,
+      timeConstraint: tc,
+      checkedIn,
+      checkedInAt,
+      isStart,
+      isEnd: isEnd && !isStart
+    })
   }
 
   return { id: uid('trip'), title, city, createdAt: new Date().toISOString(), days }

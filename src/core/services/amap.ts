@@ -1,3 +1,6 @@
+import { validateField } from '../inputGuard'
+import { SECURITY_CONFIG } from '../securityConfig'
+
 let loaderPromise: Promise<any> | null = null
 let loadedKey = ''
 let loadedSec = ''
@@ -10,6 +13,16 @@ export interface PoiResult {
   address: string
 }
 
+export interface CityCandidate {
+  name: string
+  province: string
+  city: string
+  district: string
+  fullPath: string
+  lng: number
+  lat: number
+}
+
 export function resetAmapLoader() {
   loaderPromise = null
   loadedKey = ''
@@ -20,9 +33,13 @@ export function resetAmapLoader() {
 }
 
 export function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
-  const key = apiKey.trim()
-  const sec = securityCode.trim()
-  if (!key) return Promise.reject(new Error('未配置高德地图 JS API Key'))
+  const keyCheck = validateField(apiKey, 'amapKey', { required: true })
+  if (!keyCheck.ok) return Promise.reject(new Error(keyCheck.error))
+  const secCheck = validateField(securityCode, 'amapSecurityCode', { required: false })
+  if (!secCheck.ok) return Promise.reject(new Error(secCheck.error))
+
+  const key = keyCheck.value
+  const sec = secCheck.value
   if (loaderPromise && loadedKey === key && loadedSec === sec) return loaderPromise
   if (loadedKey && (loadedKey !== key || loadedSec !== sec)) resetAmapLoader()
 
@@ -64,21 +81,24 @@ export async function searchAmapPoiCandidates(
   city: string,
   apiKey: string,
   securityCode: string,
-  limit = 5
+  limit: number = SECURITY_CONFIG.limits.maxPoiCandidates
 ): Promise<PoiResult[]> {
-  if (!apiKey.trim() || !keyword.trim()) return []
+  const kwCheck = validateField(keyword, 'placeSearchQuery', { required: true })
+  if (!apiKey.trim() || !kwCheck.ok) return []
+  const cleanKw = kwCheck.value
+  const cleanCity = city.trim().slice(0, SECURITY_CONFIG.fields.cityName.maxLength)
   const AMap = await loadAmapSdk(apiKey, securityCode)
   const runSearch = (citylimit: boolean) =>
     new Promise<PoiResult[]>((resolve) => {
-      new AMap.PlaceSearch({ city: city || '全国', pageSize: Math.max(1, Math.min(10, limit)), citylimit }).search(
-        keyword,
+      new AMap.PlaceSearch({ city: cleanCity || '全国', pageSize: Math.max(1, Math.min(10, limit)), citylimit }).search(
+        cleanKw,
         (status: string, result: any) => {
           const pois = status === 'complete' && Array.isArray(result?.poiList?.pois) ? result.poiList.pois : []
           resolve(
             pois
               .filter((p: any) => p?.location)
               .map((p: any) => ({
-                name: p.name || keyword,
+                name: p.name || cleanKw,
                 lng: Number(p.location.lng),
                 lat: Number(p.location.lat),
                 address: p.address || p.cityname || p.adname || ''
@@ -87,12 +107,58 @@ export async function searchAmapPoiCandidates(
         }
       )
     })
-  const hasCity = !!city && city !== '全国'
+  const hasCity = !!cleanCity && cleanCity !== '全国'
   if (hasCity) {
     const local = await runSearch(true)
     if (local.length) return local
   }
   return runSearch(false)
+}
+
+export async function searchAmapCityCandidates(
+  keyword: string,
+  apiKey: string,
+  securityCode: string,
+  limit: number = SECURITY_CONFIG.limits.maxCityCandidates
+): Promise<CityCandidate[]> {
+  const kwCheck = validateField(keyword, 'cityName', { required: true })
+  if (!apiKey.trim() || !kwCheck.ok) return []
+  const q = kwCheck.value
+  const AMap = await loadAmapSdk(apiKey, securityCode)
+  const queryPlaces = (type?: string) =>
+    new Promise<any[]>((resolve) => {
+      new AMap.PlaceSearch({ city: '全国', pageSize: 10, extensions: 'all', ...(type ? { type } : {}) }).search(
+        q,
+        (status: string, result: any) => {
+          resolve(status === 'complete' && Array.isArray(result?.poiList?.pois) ? result.poiList.pois : [])
+        }
+      )
+    })
+
+  let raw = await queryPlaces('190100')
+  if (!raw.length) raw = await queryPlaces()
+
+  const [minLng, maxLng] = SECURITY_CONFIG.geo.amapChinaLng
+  const [minLat, maxLat] = SECURITY_CONFIG.geo.amapChinaLat
+  const seen = new Set<string>()
+  const list: CityCandidate[] = []
+  for (const p of raw) {
+    if (!p?.location) continue
+    const lng = Number(p.location.lng), lat = Number(p.location.lat)
+    if (!(lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat)) continue
+    const province = String(p.pname || '').trim()
+    const city = String(p.cityname || '').trim()
+    const district = String(p.adname || '').trim()
+    const rawName = String(p.name || city || district || q).trim()
+    const parts = [province, city !== province ? city : '', district && district !== city ? district : ''].filter(Boolean)
+    const fullPath = parts.join(' · ') || rawName
+    const dedupeKey = `${rawName}|${fullPath}`
+    if (seen.has(dedupeKey)) continue
+    seen.add(dedupeKey)
+    list.push({ name: rawName, province, city, district, fullPath, lng, lat })
+    if (list.length >= limit) break
+  }
+  return list
 }
 
 export async function searchAmapPoi(
