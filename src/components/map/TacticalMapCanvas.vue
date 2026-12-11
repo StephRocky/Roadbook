@@ -102,6 +102,10 @@
       <span v-if="amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
+    <div v-if="!waypoints.length" class="empty-map-hint liquid-glass" :style="popoverStyle">
+      <span>🗺 {{ cityMap.cityName }}空白画布 · 点击「+ 新增地点」或长按地图任意处点亮第一个坐标</span>
+    </div>
+
     <transition name="pop">
       <div v-if="selectedWaypoint" class="selected-popover liquid-glass-elevated" :style="popoverStyle" @mousedown.stop @touchstart.stop @dblclick.stop>
         <div class="pop-head">
@@ -119,7 +123,8 @@
           <button class="liquid-pill" :class="selectedWaypoint.checkedIn ? 'success' : 'primary'" @click="$emit('toggle-checkin', selectedWaypoint.id)">
             {{ selectedWaypoint.checkedIn ? `✓ 已打卡 (${selectedWaypoint.checkedInAt || '刚刚'})` : '📍 抵达打卡' }}
           </button>
-          <button class="liquid-btn" @click="$emit('open-icon-picker', selectedWaypoint.id)">更换图标</button>
+          <button class="liquid-btn" @click="$emit('edit-waypoint', selectedWaypoint.id)">编辑</button>
+          <button class="liquid-btn" @click="$emit('open-icon-picker', selectedWaypoint.id)">换标</button>
         </div>
       </div>
     </transition>
@@ -149,6 +154,7 @@ const props = withDefaults(
     amapStyleId?: string
     replayTick: number
     cityName?: string
+    cityCenter?: { lng: number; lat: number }
     safeInsets?: SafeInsets
   }>(),
   { amapStyleId: '', cityName: '洛圣都', safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) }
@@ -158,6 +164,7 @@ const emit = defineEmits<{
   (e: 'select-waypoint', id: string | null): void
   (e: 'toggle-checkin', id: string): void
   (e: 'open-icon-picker', id: string): void
+  (e: 'edit-waypoint', id: string): void
   (e: 'drop-pin', payload: { lng: number; lat: number; name?: string; address?: string }): void
 }>()
 
@@ -172,7 +179,7 @@ const insets = computed(() => ({
   top: props.safeInsets?.top ?? 80, right: props.safeInsets?.right ?? 24,
   bottom: props.safeInsets?.bottom ?? 24, left: props.safeInsets?.left ?? 24
 }))
-const cityMap = computed(() => buildCityVectorMap(props.cityName || '洛圣都', props.waypoints))
+const cityMap = computed(() => buildCityVectorMap(props.cityName || '洛圣都', props.waypoints, props.cityCenter))
 
 const amapError = ref(''), amapReady = ref(false), amapZoom = ref(12), amapRotation = ref(0)
 const amapProjectedPoints = shallowRef<ProjectedPoint[]>([])
@@ -495,8 +502,13 @@ function applyAmapLimit() {
 
 function fitRouteBounds(animate = true) {
   if (props.mapMode === 'amap' && amapInstance && window.AMap) {
-    const list = props.waypoints; if (!list.length) return
+    const list = props.waypoints
     isInteracting.value = true
+    if (!list.length) {
+      const cb = cityMap.value.bounds
+      amapInstance.setZoomAndCenter(12, [cb.centerLng, cb.centerLat], !animate)
+      kickAmap(animate ? 520 : 120); return
+    }
     if (list.length === 1) amapInstance.setZoomAndCenter(14, [list[0].lng, list[0].lat], !animate)
     else {
       const xs = list.map(w => w.lng), ys = list.map(w => w.lat)
@@ -569,11 +581,18 @@ async function initAmap() {
 }
 
 watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode, props.amapStyleId], () => { if (props.mapMode === 'amap') initAmap() }, { flush: 'post' })
+watch(() => [props.cityName, props.cityCenter?.lng, props.cityCenter?.lat], () => {
+  if (props.mapMode === 'amap' && amapReady.value) { applyAmapLimit(); fitRouteBounds(true) }
+  else if (props.mapMode === 'tactical') {
+    stopInertia(); tacScale.value = geoBounds.value.fitScale || 0.45
+    tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
+  }
+})
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
   const tripChanged = !p || n.split('|')[0] !== p.split('|')[0]
   if (props.mapMode === 'amap' && amapReady.value) {
     applyAmapLimit(); syncAmap()
-    if (tripChanged) fitRouteBounds(true)
+    if (tripChanged || props.waypoints.length === 1) fitRouteBounds(true)
   } else if (props.mapMode === 'tactical' && tripChanged) {
     stopInertia()
     tacScale.value = geoBounds.value.fitScale || 0.45
@@ -803,7 +822,8 @@ onBeforeUnmount(() => {
 .status-dot{width:7px;height:7px;border-radius:50%;background:#A855F7;box-shadow:0 0 8px #A855F7}
 .status-dot.online{background:#34D399;box-shadow:0 0 8px #34D399}
 .err-hint{color:#FB7185}
-.selected-popover{position:absolute;left:50%;transform:translateX(-50%);z-index:18;width:min(380px,calc(100% - 32px));border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
+.empty-map-hint{position:absolute;left:50%;transform:translateX(-50%);z-index:12;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;color:var(--text-primary);white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.selected-popover{position:absolute;left:50%;transform:translateX(-50%);z-index:18;width:min(400px,calc(100% - 32px));border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
 .pop-head{display:flex;align-items:center;gap:12px}
 .pop-info{flex:1;min-width:0}
 .pop-title{font-size:15px;font-weight:700;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

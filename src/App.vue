@@ -7,6 +7,9 @@
       @open-markdown="markdownOpen = true"
       @open-poster="posterOpen = true"
       @open-icon-picker="openIconPicker"
+      @open-add-waypoint="openAddWaypoint"
+      @open-edit-waypoint="openEditWaypoint"
+      @open-city-switch="citySwitchOpen = true"
     />
     <MobileView
       v-else
@@ -14,6 +17,9 @@
       @open-markdown="markdownOpen = true"
       @open-poster="posterOpen = true"
       @open-icon-picker="openIconPicker"
+      @open-add-waypoint="openAddWaypoint"
+      @open-edit-waypoint="openEditWaypoint"
+      @open-city-switch="citySwitchOpen = true"
     />
 
     <SettingsModal
@@ -23,6 +29,12 @@
     />
     <MarkdownModal v-if="markdownOpen" @close="markdownOpen = false" />
     <PosterModal v-if="posterOpen" @close="posterOpen = false" />
+    <CitySwitchModal v-if="citySwitchOpen" @close="citySwitchOpen = false" />
+    <WaypointFormModal
+      v-if="waypointFormOpen"
+      :waypoint="editingWaypoint"
+      @close="closeWaypointForm"
+    />
     <IconPickerModal
       v-if="iconPickerTargetId"
       :current-key="iconPickerCurrentKey"
@@ -51,6 +63,8 @@ const SettingsModal = defineAsyncComponent(() => import('@/components/glass/Sett
 const MarkdownModal = defineAsyncComponent(() => import('@/components/glass/MarkdownModal.vue'))
 const PosterModal = defineAsyncComponent(() => import('@/components/glass/PosterModal.vue'))
 const IconPickerModal = defineAsyncComponent(() => import('@/components/glass/IconPickerModal.vue'))
+const WaypointFormModal = defineAsyncComponent(() => import('@/components/glass/WaypointFormModal.vue'))
+const CitySwitchModal = defineAsyncComponent(() => import('@/components/glass/CitySwitchModal.vue'))
 
 const store = useTripStore()
 const { isMobile } = useViewport(860)
@@ -59,7 +73,16 @@ const settingsOpen = ref(false)
 const markdownOpen = ref(false)
 const posterOpen = ref(false)
 const iconsOpen = ref(false)
+const citySwitchOpen = ref(false)
+const waypointFormOpen = ref(false)
+const editingWaypointId = ref<string | null>(null)
 const iconPickerTargetId = ref<string | null>(null)
+
+const editingWaypoint = computed(() =>
+  editingWaypointId.value
+    ? store.activeDay.value?.waypoints.find((w) => w.id === editingWaypointId.value) || null
+    : null
+)
 
 const iconPickerCurrentKey = computed(() =>
   iconPickerTargetId.value
@@ -69,6 +92,21 @@ const iconPickerCurrentKey = computed(() =>
 
 const openIconPicker = (id: string) => {
   iconPickerTargetId.value = id
+}
+
+function openAddWaypoint() {
+  editingWaypointId.value = null
+  waypointFormOpen.value = true
+}
+
+function openEditWaypoint(id: string) {
+  editingWaypointId.value = id
+  waypointFormOpen.value = true
+}
+
+function closeWaypointForm() {
+  waypointFormOpen.value = false
+  editingWaypointId.value = null
 }
 
 function openIconGallery() {

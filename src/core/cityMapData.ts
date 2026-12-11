@@ -1,4 +1,5 @@
 import { markRaw } from 'vue'
+import { resolveCityCenter } from './cityPresets'
 import type { Waypoint } from './types'
 
 export type LngLat = [number, number]
@@ -181,7 +182,9 @@ function genFarm(id: string, cx: number, cy: number, cols: number, rows: number,
 }
 
 const isLosSantos = (city: string, wps: Waypoint[]) => {
-  if (city.includes('洛圣都') || city.toLowerCase().includes('los santos') || !wps.length) return true
+  const c = (city || '').trim()
+  if (c.includes('洛圣都') || c.toLowerCase().includes('los santos')) return true
+  if (!wps.length) return !c
   const ax = wps.reduce((s, w) => s + w.lng, 0) / wps.length
   const ay = wps.reduce((s, w) => s + w.lat, 0) / wps.length
   return ax > -119.2 && ax < -117.4 && ay > 33.4 && ay < 34.8
@@ -294,9 +297,10 @@ function buildLosSantos(): CityVectorMap {
 
 const COASTAL_RE = /厦门|青岛|大连|三亚|海口|珠海|深圳|香港|澳门|舟山|威海|烟台|宁波|上海|天津|福州|温州|汕头|北海|湛江|台北|高雄|冲绳|东京|横滨|大阪|神户|悉尼|旧金山|迈阿密|新加坡|济州|釜山|海|岛|湾|港/
 
-function buildProcedural(cityName: string, wps: Waypoint[]): CityVectorMap {
+function buildProcedural(cityName: string, wps: Waypoint[], center?: { lng: number; lat: number }): CityVectorMap {
   const seed = hashStr(cityName || 'tactical-city'), rd = rng(seed)
-  const xs = wps.length ? wps.map((w) => w.lng) : [-118.275], ys = wps.length ? wps.map((w) => w.lat) : [34.038]
+  const fallback = center || resolveCityCenter(cityName)
+  const xs = wps.length ? wps.map((w) => w.lng) : [fallback.lng], ys = wps.length ? wps.map((w) => w.lat) : [fallback.lat]
   const minW = Math.min(...xs), maxW = Math.max(...xs), minH = Math.min(...ys), maxH = Math.max(...ys)
   const cx = (minW + maxW) / 2, cy = (minH + maxH) / 2
   const cosLat = Math.max(0.35, Math.cos((cy * Math.PI) / 180))
@@ -401,6 +405,6 @@ function buildProcedural(cityName: string, wps: Waypoint[]): CityVectorMap {
   return markRaw({ cityName: cityName || '洛圣都', isCoastal, bounds, polygons, roads, labels })
 }
 
-export function buildCityVectorMap(cityName: string, waypoints: Waypoint[]): CityVectorMap {
-  return isLosSantos(cityName, waypoints) ? buildLosSantos() : buildProcedural(cityName, waypoints)
+export function buildCityVectorMap(cityName: string, waypoints: Waypoint[], center?: { lng: number; lat: number }): CityVectorMap {
+  return isLosSantos(cityName, waypoints) ? buildLosSantos() : buildProcedural(cityName, waypoints, center)
 }

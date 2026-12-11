@@ -11,15 +11,18 @@
       :amap-style-id="store.state.settings.amapStyleId"
       :replay-tick="store.state.replayTick"
       :city-name="store.state.trip.city"
+      :city-center="store.state.trip.center"
       :safe-insets="mapSafeInsets"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
       @toggle-checkin="store.toggleCheckIn"
       @open-icon-picker="id => $emit('open-icon-picker', id)"
+      @edit-waypoint="id => $emit('open-edit-waypoint', id)"
       @drop-pin="handleDropPin"
     />
 
     <header class="mobile-top-island liquid-glass">
       <div class="m-day-scroll">
+        <button class="m-day-pill city" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }}</button>
         <button
           v-for="d in store.state.trip.days"
           :key="d.id"
@@ -27,6 +30,7 @@
           :class="{ active: d.id === store.activeDay.value?.id }"
           @click="store.setActiveDay(d.id)"
         >D{{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
+        <button class="m-day-pill" @click="store.addDay()">+</button>
       </div>
       <div class="m-top-actions">
         <button class="icon-circle" title="DeepSeek AI" @click="mobileAiOpen = true">✦</button>
@@ -58,7 +62,8 @@
             </div>
           </div>
           <div class="sheet-quick-btns" @click.stop @touchstart.stop>
-            <button class="liquid-pill primary sm" @click="store.optimizeCurrentDay()">⚡ 排线</button>
+            <button class="liquid-pill primary sm" @click="$emit('open-add-waypoint')">+ 加点</button>
+            <button class="liquid-pill sm" @click="store.optimizeCurrentDay()">⚡ 排线</button>
             <button class="liquid-pill sm" @click="$emit('open-markdown')">MD</button>
           </div>
         </div>
@@ -73,14 +78,18 @@
         @touchend="onListEnd"
         @touchcancel="onListEnd"
       >
-        <div class="gesture-tip">右滑卡片快捷打卡 · 左滑定位/换标/移除 · 长按地图空白加点</div>
+        <div v-if="!activeWaypoints.length" class="m-empty">
+          <span>当前日程为空，点击「+ 加点」或长按地图点亮地点</span>
+          <button class="liquid-pill primary sm" @click="$emit('open-add-waypoint')">+ 新增第一个地点</button>
+        </div>
+        <div v-else class="gesture-tip">右滑卡片快捷打卡 · 左滑编辑/换标/移除 · 长按地图空白加点</div>
 
         <div v-for="(wp, idx) in activeWaypoints" :key="wp.id" class="m-swipe-wrap">
           <div class="swipe-bg-left" :class="{ armed: (rowOffsets[wp.id] ?? 0) >= SWIPE_CHECKIN }">
             <span>{{ wp.checkedIn ? '↺ 取消打卡' : '✓ 抵达打卡' }}</span>
           </div>
           <div class="swipe-bg-right">
-            <button class="swipe-act focus" @click.stop="focusFromRow(wp.id)">定位</button>
+            <button class="swipe-act focus" @click.stop="editFromRow(wp.id)">编辑</button>
             <button class="swipe-act icon" @click.stop="pickIconFromRow(wp.id)">图标</button>
             <button class="swipe-act del" @click.stop="removeFromRow(wp.id)">移除</button>
           </div>
@@ -151,6 +160,9 @@ const emit = defineEmits<{
   (e: 'open-markdown'): void
   (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void
+  (e: 'open-add-waypoint'): void
+  (e: 'open-edit-waypoint', waypointId: string): void
+  (e: 'open-city-switch'): void
 }>()
 
 type Stage = 'collapsed' | 'half' | 'expanded'
@@ -285,11 +297,7 @@ function onRowTap(id: string) {
   if (openActionRowId.value === id) { rowOffsets[id] = 0; openActionRowId.value = null; return }
   closeOpenRow(); store.state.selectedWaypointId = id; mapRef.value?.focusWaypoint(id)
 }
-function focusFromRow(id: string) {
-  closeOpenRow(); rowOffsets[id] = 0; store.state.selectedWaypointId = id
-  if (sheetStage.value === 'expanded') sheetStage.value = 'half'
-  mapRef.value?.focusWaypoint(id)
-}
+function editFromRow(id: string) { closeOpenRow(); rowOffsets[id] = 0; emit('open-edit-waypoint', id) }
 function pickIconFromRow(id: string) { closeOpenRow(); rowOffsets[id] = 0; emit('open-icon-picker', id) }
 function removeFromRow(id: string) { closeOpenRow(); delete rowOffsets[id]; haptic(16); store.removeWaypoint(id) }
 
@@ -327,7 +335,9 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .m-day-scroll{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 .m-day-scroll::-webkit-scrollbar{display:none}
 .m-day-pill{padding:6px 11px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.m-day-pill.city{background:var(--badge-bg);border-color:var(--divider);color:var(--text-primary)}
 .m-day-pill.active{background:rgba(168,85,247,.24);border-color:rgba(192,132,252,.45);color:var(--text-primary)}
+.m-empty{padding:18px 12px;border-radius:16px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);text-align:center}
 .m-top-actions{display:flex;gap:6px}
 .icon-circle{width:32px;height:32px;border-radius:999px;border:1px solid var(--divider);background:var(--badge-bg);color:var(--text-primary);font-size:14px;cursor:pointer}
 .bottom-sheet{position:absolute;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));z-index:22;border-radius:28px;padding:10px 14px 14px;display:flex;flex-direction:column;gap:10px;transition:height .32s cubic-bezier(.22,1,.36,1);overflow:hidden}

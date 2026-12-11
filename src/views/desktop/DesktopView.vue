@@ -11,10 +11,12 @@
       :amap-style-id="store.state.settings.amapStyleId"
       :replay-tick="store.state.replayTick"
       :city-name="store.state.trip.city"
+      :city-center="store.state.trip.center"
       :safe-insets="desktopSafeInsets"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
       @toggle-checkin="store.toggleCheckIn"
       @open-icon-picker="id => $emit('open-icon-picker', id)"
+      @edit-waypoint="id => $emit('open-edit-waypoint', id)"
       @drop-pin="handleDropPin"
     />
 
@@ -23,7 +25,7 @@
         <div class="brand-tag">
           <span class="brand-dot" />
           <span class="brand-name">WAYPOINT</span>
-          <span class="brand-city mono">{{ store.state.trip.city }}</span>
+          <button class="brand-city mono" title="切换城市 / 新建空白地图" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }} ▾</button>
         </div>
         <div class="day-tabs">
           <button
@@ -35,6 +37,7 @@
           >
             Day {{ d.dayIndex }} · {{ d.date.slice(5) }}
           </button>
+          <button class="day-tab add-day" title="新增一天日程" @click="store.addDay()">+</button>
         </div>
       </div>
 
@@ -58,6 +61,11 @@
       </div>
 
       <div class="waypoint-list">
+        <div v-if="!activeWaypoints.length" class="empty-day-box">
+          <div class="empty-title">当前日程还是空白</div>
+          <div class="empty-sub">点击下方按钮填写地点，或长按右侧地图任意位置直接点亮坐标</div>
+          <button class="liquid-pill primary" @click="$emit('open-add-waypoint')">+ 新增第一个地点</button>
+        </div>
         <div
           v-for="(wp, idx) in activeWaypoints"
           :key="wp.id"
@@ -82,6 +90,7 @@
             </div>
             <div v-if="wp.note" class="wp-note">{{ wp.note }}</div>
             <div class="wp-ops">
+              <button class="mini-op" @click.stop="$emit('open-edit-waypoint', wp.id)">编辑</button>
               <button class="mini-op" @click.stop="store.setStartWaypoint(wp.id)">{{ wp.isStart ? '取消起点' : '设为起点' }}</button>
               <button class="mini-op" @click.stop="store.setEndWaypoint(wp.id)">{{ wp.isEnd ? '取消终点' : '设为终点' }}</button>
               <button class="mini-op danger" @click.stop="store.removeWaypoint(wp.id)">移除</button>
@@ -98,8 +107,9 @@
       </div>
 
       <form class="quick-add" @submit.prevent="handleQuickAdd">
-        <input v-model="newPlaceName" class="liquid-input" placeholder="快速输入地点名（回车点亮）" />
-        <button type="submit" class="liquid-btn accent">+</button>
+        <input v-model="newPlaceName" class="liquid-input" placeholder="输入地点名回车快加…" />
+        <button type="submit" class="liquid-btn accent" title="快速添加">+</button>
+        <button type="button" class="liquid-btn" title="打开完整表单新增地点" @click="$emit('open-add-waypoint')">表单</button>
       </form>
     </aside>
 
@@ -125,6 +135,9 @@ defineEmits<{
   (e: 'open-markdown'): void
   (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void
+  (e: 'open-add-waypoint'): void
+  (e: 'open-edit-waypoint', waypointId: string): void
+  (e: 'open-city-switch'): void
 }>()
 
 const store = useTripStore()
@@ -152,11 +165,9 @@ async function handleQuickAdd() {
   const name = newPlaceName.value.trim()
   if (!name) return
   newPlaceName.value = ''
-  const refWp = activeWaypoints.value[activeWaypoints.value.length - 1] || { lng: 104.07, lat: 30.65 }
   await store.addWaypoint({
     name, iconKey: inferGtaIcon(name),
-    lng: +(refWp.lng + (Math.random() - 0.5) * 0.035).toFixed(4),
-    lat: +(refWp.lat + (Math.random() - 0.5) * 0.025).toFixed(4),
+    lng: Number.NaN, lat: Number.NaN,
     note: '手动添加坐标点', timeConstraint: { type: 'none' }, checkedIn: false
   }, true)
 }
@@ -169,10 +180,15 @@ async function handleQuickAdd() {
 .brand-tag{display:inline-flex;align-items:center;gap:7px;padding-right:10px;border-right:1px solid var(--divider)}
 .brand-dot{width:10px;height:10px;border-radius:50%;background:var(--gta-gps);box-shadow:0 0 10px var(--gta-gps)}
 .brand-name{font-weight:800;letter-spacing:.9px;font-size:14px}
-.brand-city{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--badge-bg);color:var(--text-secondary)}
+.brand-city{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--badge-bg);border:1px solid var(--divider);color:var(--text-primary);cursor:pointer;transition:all .16s ease}
+.brand-city:hover{border-color:var(--gta-gps);background:rgba(168,85,247,.16)}
 .day-tabs{display:flex;gap:4px}
 .day-tab{padding:6px 12px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .16s ease}
 .day-tab.active{background:var(--badge-bg);border-color:var(--glass-border);color:var(--text-primary)}
+.day-tab.add-day{padding:6px 10px;border:1px dashed var(--divider)}
+.empty-day-box{padding:24px 14px;border-radius:18px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
+.empty-title{font-size:14px;font-weight:700}
+.empty-sub{font-size:11.5px;color:var(--text-secondary);line-height:1.5}
 .stat-chip{font-size:11.5px;color:var(--text-secondary);padding:5px 10px;border-radius:999px;background:var(--badge-bg)}
 .left-sidebar{position:absolute;top:84px;left:16px;bottom:18px;width:348px;z-index:15;border-radius:26px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .sidebar-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}

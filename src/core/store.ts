@@ -1,4 +1,5 @@
 import { computed, reactive, watch } from 'vue'
+import { resolveCityCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { exportTripToMarkdown, parseMarkdownToTrip } from './markdownParser'
 import { optimizeDayWaypoints, totalRouteDistanceKm } from './routeOptimizer'
@@ -142,14 +143,77 @@ export function useTripStore() {
     const day = activeDay.value
     if (!day) return
     let { lng, lat, address = '' } = partial
-    if (autoGeocode && state.settings.amapKey) {
+    const needGeo = autoGeocode || !Number.isFinite(lng) || !Number.isFinite(lat)
+    if (needGeo && state.settings.amapKey.trim()) {
       const poi = await searchAmapPoi(partial.name, state.trip.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
-      if (poi) { lng = poi.lng; lat = poi.lat; address = poi.address }
+      if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = poi.address }
     }
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      const base = day.waypoints[day.waypoints.length - 1] || state.trip.center || resolveCityCenter(state.trip.city)
+      lng = +(base.lng + (Math.random() - 0.5) * 0.024).toFixed(5)
+      lat = +(base.lat + (Math.random() - 0.5) * 0.018).toFixed(5)
+    }
+    if (partial.isStart) day.waypoints.forEach((w) => { w.isStart = false })
+    if (partial.isEnd) day.waypoints.forEach((w) => { w.isEnd = false })
     const wp: Waypoint = { ...partial, id: `wp_${Math.random().toString(36).slice(2, 9)}`, lng, lat, address }
     day.waypoints.push(wp)
     state.selectedWaypointId = wp.id
     showToast(`坐标点「${wp.name}」已点亮`)
+  }
+
+  function updateWaypoint(id: string, patch: Partial<Omit<Waypoint, 'id'>>) {
+    const day = activeDay.value
+    const wp = day?.waypoints.find((w) => w.id === id)
+    if (!day || !wp) return
+    if (patch.isStart) day.waypoints.forEach((w) => { if (w.id !== id) w.isStart = false })
+    if (patch.isEnd) day.waypoints.forEach((w) => { if (w.id !== id) w.isEnd = false })
+    Object.assign(wp, patch)
+    if (wp.checkedIn && !wp.checkedInAt) wp.checkedInAt = nowHHMM()
+    if (!wp.checkedIn) wp.checkedInAt = undefined
+    state.selectedWaypointId = wp.id
+    showToast(`已更新「${wp.name}」信息`)
+  }
+
+  async function createBlankCityTrip(cityName: string, daysCount = 1, customTitle?: string) {
+    const city = cityName.trim() || '厦门'
+    let center = resolveCityCenter(city)
+    if (state.settings.amapKey.trim()) {
+      const poi = await searchAmapPoi(city, city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+      if (poi) center = { lng: poi.lng, lat: poi.lat }
+    }
+    const count = Math.max(1, Math.min(7, Math.round(daysCount) || 1))
+    const start = new Date()
+    const days = Array.from({ length: count }, (_, i) => {
+      const d = new Date(start)
+      d.setDate(start.getDate() + i)
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      return { id: `day_${Date.now()}_${i + 1}`, dayIndex: i + 1, date: iso, title: `${city}探索 Day ${i + 1}`, waypoints: [] }
+    })
+    state.trip = {
+      id: `trip_${Date.now()}`,
+      title: customTitle?.trim() || `${city}自由探索行程`,
+      city,
+      center,
+      createdAt: days[0].date,
+      days
+    }
+    state.activeDayId = days[0].id
+    state.selectedWaypointId = null
+    state.replayTick++
+    showToast(`已切换至「${city}」空白地图，可自增点亮地点`)
+  }
+
+  function addDay() {
+    const last = state.trip.days[state.trip.days.length - 1]
+    const nextIdx = (last?.dayIndex ?? 0) + 1
+    const baseDate = last?.date ? new Date(last.date) : new Date()
+    if (!Number.isNaN(baseDate.getTime())) baseDate.setDate(baseDate.getDate() + 1)
+    const iso = `${baseDate.getFullYear()}-${String(baseDate.getMonth() + 1).padStart(2, '0')}-${String(baseDate.getDate()).padStart(2, '0')}`
+    const day = { id: `day_${Date.now()}_${nextIdx}`, dayIndex: nextIdx, date: iso, title: `${state.trip.city}探索 Day ${nextIdx}`, waypoints: [] }
+    state.trip.days.push(day)
+    state.activeDayId = day.id
+    state.selectedWaypointId = null
+    showToast(`已新增 Day ${nextIdx}`)
   }
 
   function optimizeCurrentDay(): string {
@@ -224,7 +288,8 @@ export function useTripStore() {
     state, activeDay, activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
     setActiveDay, toggleTheme, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
     toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
-    addWaypoint, optimizeCurrentDay, triggerReplay, importMarkdown, exportMarkdown,
+    addWaypoint, updateWaypoint, createBlankCityTrip, addDay,
+    optimizeCurrentDay, triggerReplay, importMarkdown, exportMarkdown,
     resetDemoTrip, sendAiPrompt, showToast
   }
 }

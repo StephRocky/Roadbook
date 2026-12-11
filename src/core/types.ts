@@ -60,6 +60,7 @@ export interface Trip {
   id: string
   title: string
   city: string
+  center?: { lng: number; lat: number }
   createdAt: string
   days: DayPlan[]
 }
