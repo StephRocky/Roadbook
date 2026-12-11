@@ -38,7 +38,7 @@ function loadTripForMode(mode: 'tactical' | 'amap'): Trip {
     if (amapTrip && validateTripStaticForAmap(amapTrip).ok) return amapTrip
     const legacy = parseStoredTrip(localStorage.getItem(K_TRIP_TACTICAL))
     if (legacy && validateTripStaticForAmap(legacy).ok) return legacy
-    return createDefaultAmapTrip('厦门')
+    return createDefaultAmapTrip('广州')
   }
   return parseStoredTrip(localStorage.getItem(K_TRIP_TACTICAL)) || createDemoTrip()
 }

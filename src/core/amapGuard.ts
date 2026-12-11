@@ -44,8 +44,8 @@ export function validateTripStaticForAmap(
   return { ok: true }
 }
 
-export function createDefaultAmapTrip(cityName = '厦门'): Trip {
-  const city = cityName.trim() || '厦门'
+export function createDefaultAmapTrip(cityName = '广州'): Trip {
+  const city = cityName.trim() || '广州'
   const today = new Date()
   const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   return {
