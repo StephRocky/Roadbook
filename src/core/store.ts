@@ -172,6 +172,18 @@ export function useTripStore() {
     state.selectedWaypointId = null
     state.replayTick++
     showToast(`已导入「${parsed.title}」(${parsed.days.length} 天)`)
+    if (state.settings.amapKey.trim()) {
+      const coordLines = md.split(/\r?\n/).filter((l) => /\(-?\d+\.\d+\s*,\s*-?\d+\.\d+\)/.test(l))
+      const missing = parsed.days.flatMap((d) => d.waypoints).filter((w) => !coordLines.some((l) => l.includes(w.name)))
+      if (missing.length) {
+        Promise.all(
+          missing.map(async (w) => {
+            const poi = await searchAmapPoi(w.name, parsed.city, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+            if (poi) { w.lng = poi.lng; w.lat = poi.lat; if (!w.address) w.address = poi.address }
+          })
+        ).then(() => { state.replayTick++; showToast(`已通过高德 POI 补全 ${missing.length} 个地点坐标`) })
+      }
+    }
   }
 
   const exportMarkdown = () => exportTripToMarkdown(state.trip)

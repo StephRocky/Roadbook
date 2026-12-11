@@ -40,8 +40,10 @@ export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Tri
   let title = '自定义战术行程', city = fallbackCity, day: DayPlan | null = null
   const days: DayPlan[] = []
   const today = () => new Date().toISOString().slice(0, 10)
+  const fenced = md.match(/```(?:markdown|md)?\s*\r?\n([\s\S]*?)```/i)
+  const raw = fenced ? fenced[1] : md
 
-  for (const line of md.split(/\r?\n/).map((l) => l.trim())) {
+  for (const line of raw.split(/\r?\n/).map((l) => l.trim())) {
     if (!line) continue
     if (line.startsWith('# ')) { title = line.slice(2).trim(); continue }
     if (line.startsWith('>')) { const m = line.match(/城市[:：]\s*([^|\s]+)/); if (m) city = m[1].trim(); continue }
