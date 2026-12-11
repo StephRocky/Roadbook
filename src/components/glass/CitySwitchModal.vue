@@ -51,10 +51,13 @@
       </div>
 
       <div class="footer-row">
-        <button type="button" class="liquid-btn" @click="$emit('close')">取消</button>
-        <button type="submit" class="liquid-pill primary" :disabled="loading || !city.trim()">
-          {{ loading ? '正在定位城市…' : `🗺 进入「${city.trim() || '目标城市'}」空白地图` }}
-        </button>
+        <button type="button" class="liquid-btn" @click="restoreLosSantos">回洛圣都示例路线</button>
+        <div class="footer-right">
+          <button type="button" class="liquid-btn" @click="$emit('close')">取消</button>
+          <button type="submit" class="liquid-pill primary" :disabled="loading || !city.trim()">
+            {{ loading ? '正在定位城市…' : `🗺 进入「${city.trim() || '目标城市'}」空白地图` }}
+          </button>
+        </div>
       </div>
     </form>
   </div>
@@ -72,6 +75,11 @@ const city = ref(store.state.trip.city || '厦门')
 const daysCount = ref(1)
 const title = ref('')
 const loading = ref(false)
+
+function restoreLosSantos() {
+  store.resetDemoTrip()
+  emit('close')
+}
 
 async function handleCreate() {
   if (!city.value.trim() || loading.value) return
@@ -98,6 +106,7 @@ async function handleCreate() {
 .city-chip:hover,.city-chip.active{border-color:var(--gta-gps);background:rgba(168,85,247,.2)}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tip-box{font-size:11.5px;line-height:1.5;color:var(--text-secondary);background:var(--badge-bg);border:1px solid var(--divider);border-radius:12px;padding:8px 10px}
-.footer-row{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.footer-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:4px;flex-wrap:wrap}
+.footer-right{display:flex;gap:8px}
 @media (max-width:520px){.city-grid{grid-template-columns:repeat(3,1fr)}.grid-2{grid-template-columns:1fr}}
 </style>

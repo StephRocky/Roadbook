@@ -11,7 +11,15 @@ const K_SET = 'waypoint_gta_settings_v1'
 const K_SEC = 'waypoint_gta_secrets_v1'
 
 function loadTrip(): Trip {
-  try { const raw = localStorage.getItem(K_TRIP); if (raw) return JSON.parse(raw) } catch { /* ignore */ }
+  try {
+    const raw = localStorage.getItem(K_TRIP)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Trip
+      if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0 && parsed.days.every((d) => d && Array.isArray(d.waypoints))) {
+        return parsed
+      }
+    }
+  } catch { /* ignore */ }
   return createDemoTrip()
 }
 

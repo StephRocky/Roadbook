@@ -2,7 +2,7 @@
   <div
     ref="stageRef"
     class="map-stage"
-    :class="[theme, { interacting: isInteracting, coastal: mapMode === 'tactical' && cityMap.isCoastal }]"
+    :class="[theme, { interacting: isInteracting, coastal: effectiveMapMode === 'tactical' && cityMap.isCoastal }]"
     @wheel.prevent="onWheel"
     @mousedown="onMouseDown"
     @touchstart="onTouchStart"
@@ -10,8 +10,8 @@
     @touchend="onTouchEnd"
     @touchcancel="onTouchEnd"
   >
-    <div v-show="mapMode === 'amap'" ref="amapContainer" class="amap-layer" />
-    <canvas v-show="mapMode === 'tactical'" ref="tacCanvas" class="tactical-canvas" />
+    <div v-show="effectiveMapMode === 'amap'" ref="amapContainer" class="amap-layer" />
+    <canvas v-show="effectiveMapMode === 'tactical'" ref="tacCanvas" class="tactical-canvas" />
 
     <svg class="route-overlay-svg" :viewBox="`0 0 ${stageW} ${stageH}`">
       <defs>
@@ -97,9 +97,9 @@
     </div>
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
-      <span class="status-dot" :class="{ online: mapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
-      <span v-if="amapError" class="err-hint">· {{ amapError }}</span>
+      <span class="status-dot" :class="{ online: effectiveMapMode === 'amap' && amapReady }" />
+      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
+      <span v-if="effectiveMapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
     <div v-if="!waypoints.length" class="empty-map-hint liquid-glass" :style="popoverStyle">
@@ -135,7 +135,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { GTA_ICONS } from '@/assets/gta-icons/icons'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
-import { buildCityVectorMap } from '@/core/cityMapData'
+import { buildCityVectorMap, isLosSantosCity } from '@/core/cityMapData'
 import { haversineKm } from '@/core/routeOptimizer'
 import { loadAmapSdk, reverseGeocodeAmap } from '@/core/services/amap'
 import type { GtaIconKey, Waypoint } from '@/core/types'
@@ -179,6 +179,8 @@ const insets = computed(() => ({
   top: props.safeInsets?.top ?? 80, right: props.safeInsets?.right ?? 24,
   bottom: props.safeInsets?.bottom ?? 24, left: props.safeInsets?.left ?? 24
 }))
+const isLosSantos = computed(() => isLosSantosCity(props.cityName || '', props.waypoints))
+const effectiveMapMode = computed<'tactical' | 'amap'>(() => (props.mapMode === 'amap' && !isLosSantos.value ? 'amap' : 'tactical'))
 const cityMap = computed(() => buildCityVectorMap(props.cityName || '洛圣都', props.waypoints, props.cityCenter))
 
 const amapError = ref(''), amapReady = ref(false), amapZoom = ref(12), amapRotation = ref(0)
@@ -319,7 +321,7 @@ const PAL: Record<'dark' | 'light', {
 function renderTacticalCanvas() {
   drawRafId = null
   const cv = tacCanvas.value
-  if (!cv || props.mapMode !== 'tactical') return
+  if (!cv || effectiveMapMode.value !== 'tactical') return
   const dpr = Math.min(window.devicePixelRatio || 1, 2), w = stageW.value, h = stageH.value
   const pw = Math.round(w * dpr), ph = Math.round(h * dpr)
   if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph }
@@ -399,16 +401,29 @@ function renderTacticalCanvas() {
   }
 }
 
-const scheduleDraw = () => { if (props.mapMode === 'tactical' && drawRafId === null) drawRafId = requestAnimationFrame(renderTacticalCanvas) }
-watch([compiledMap, () => props.theme, () => props.mapMode, tacScale, tacTx, tacTy, tacRotation, stageW, stageH], scheduleDraw, { flush: 'post' })
+const scheduleDraw = () => { if (effectiveMapMode.value === 'tactical' && drawRafId === null) drawRafId = requestAnimationFrame(renderTacticalCanvas) }
+watch([compiledMap, () => props.theme, effectiveMapMode, tacScale, tacTx, tacTy, tacRotation, stageW, stageH], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
-  const f = compiledMap.value.frame, cx = stageW.value / 2, cy = stageH.value / 2, s = tacScale.value
+  const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = tacScale.value
+  const safeW = Math.max(220, stageW.value - insets.value.left - insets.value.right)
+  const safeH = Math.max(180, stageH.value - insets.value.top - insets.value.bottom)
   const fcx = (f.x + f.w / 2 - cx) * s, fcy = (f.y + f.h / 2 - cy) * s, hw = (f.w * s) / 2, hh = (f.h * s) / 2
-  const sx = hw <= cx ? Math.min(60, Math.max(0, cx - hw) * 0.35) : hw - cx + 48
-  const sy = hh <= cy ? Math.min(60, Math.max(0, cy - hh) * 0.35) : hh - cy + 48
-  tacTx.value = Math.max(-fcx - sx, Math.min(-fcx + sx, tacTx.value))
-  tacTy.value = Math.max(-fcy - sy, Math.min(-fcy + sy, tacTy.value))
+  const baseTx = b.ox - cx - fcx, baseTy = b.oy - cy - fcy
+  const sx = hw <= safeW / 2 ? Math.max(80, (safeW / 2 - hw) * 0.5 + 60) : hw - safeW / 2 + 120
+  const sy = hh <= safeH / 2 ? Math.max(80, (safeH / 2 - hh) * 0.5 + 60) : hh - safeH / 2 + 120
+  tacTx.value = Math.max(baseTx - sx, Math.min(baseTx + sx, tacTx.value))
+  tacTy.value = Math.max(baseTy - sy, Math.min(baseTy + sy, tacTy.value))
+}
+
+function centerTacticalAt(scale: number) {
+  stopInertia()
+  tacScale.value = scale
+  tacRotation.value = 0
+  const b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2
+  tacTx.value = (b.ox - cx) * (1 - scale)
+  tacTy.value = (b.oy - cy) * (1 - scale)
+  clampPan()
 }
 
 function projTac(lng: number, lat: number) {
@@ -426,12 +441,14 @@ function unprojTac(sx: number, sy: number) {
   return { lng: +(b.cLng + (bx - b.ox) / (b.cosLat * b.pxPerDeg)).toFixed(5), lat: +(b.cLat - (by - b.oy) / b.pxPerDeg).toFixed(5) }
 }
 
-const projectedPoints = computed<ProjectedPoint[]>(() =>
-  props.mapMode === 'amap' && amapReady.value && amapProjectedPoints.value.length === props.waypoints.length
-    ? amapProjectedPoints.value : props.waypoints.map((wp, idx) => ({ wp, idx, ...projTac(wp.lng, wp.lat) }))
-)
-const activeRotation = computed(() => (props.mapMode === 'amap' && amapReady.value ? amapRotation.value : tacRotation.value))
-const zoomDisplayText = computed(() => (props.mapMode === 'amap' && amapReady.value ? `Z${amapZoom.value.toFixed(1)}` : `${tacScale.value.toFixed(1)}×`))
+const projectedPoints = computed<ProjectedPoint[]>(() => {
+  if (effectiveMapMode.value === 'amap') {
+    return amapReady.value && amapProjectedPoints.value.length === props.waypoints.length ? amapProjectedPoints.value : []
+  }
+  return props.waypoints.map((wp, idx) => ({ wp, idx, ...projTac(wp.lng, wp.lat) }))
+})
+const activeRotation = computed(() => (effectiveMapMode.value === 'amap' && amapReady.value ? amapRotation.value : tacRotation.value))
+const zoomDisplayText = computed(() => (effectiveMapMode.value === 'amap' && amapReady.value ? `Z${amapZoom.value.toFixed(1)}` : `${tacScale.value.toFixed(1)}×`))
 
 function smoothCurve(pts: { x: number; y: number }[]) {
   if (pts.length < 2) return ''
@@ -471,7 +488,7 @@ const hudBadgeStyle = computed(() => ({ right: `${Math.max(14, insets.value.righ
 const popoverStyle = computed(() => ({ bottom: `${Math.max(24, insets.value.bottom + 14)}px` }))
 
 function syncAmap() {
-  if (!amapInstance || !window.AMap || props.mapMode !== 'amap') return
+  if (!amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
   try {
     const z = amapInstance.getZoom?.(), r = amapInstance.getRotation?.()
     if (typeof z === 'number' && !Number.isNaN(z)) amapZoom.value = +z.toFixed(2)
@@ -495,13 +512,14 @@ function kickAmap(ms = 360) {
 }
 
 function applyAmapLimit() {
-  if (!amapInstance || !window.AMap) return
+  if (!amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
+  amapInstance.clearLimitBounds?.()
   const cb = cityMap.value.bounds
-  amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(cb.minLng - 0.08, cb.minLat - 0.07), new window.AMap.LngLat(cb.maxLng + 0.08, cb.maxLat + 0.07)))
+  amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(cb.minLng - 0.25, cb.minLat - 0.22), new window.AMap.LngLat(cb.maxLng + 0.25, cb.maxLat + 0.22)))
 }
 
 function fitRouteBounds(animate = true) {
-  if (props.mapMode === 'amap' && amapInstance && window.AMap) {
+  if (effectiveMapMode.value === 'amap' && amapInstance && window.AMap) {
     const list = props.waypoints
     isInteracting.value = true
     if (!list.length) {
@@ -517,38 +535,41 @@ function fitRouteBounds(animate = true) {
     }
     kickAmap(animate ? 650 : 120); return
   }
-  stopInertia()
   const fit = geoBounds.value.fitScale || 0.45
-  const atOv = Math.abs(tacScale.value - fit) < 0.08 && Math.abs(tacTx.value) < 24 && Math.abs(tacTy.value) < 24
-  tacScale.value = atOv ? 1 : fit; tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
+  const b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2
+  const fitTx = (b.ox - cx) * (1 - fit), fitTy = (b.oy - cy) * (1 - fit)
+  const atOv = Math.abs(tacScale.value - fit) < 0.08 && Math.abs(tacTx.value - fitTx) < 28 && Math.abs(tacTy.value - fitTy) < 28
+  centerTacticalAt(atOv ? Math.max(0.85, fit * 1.8) : fit)
 }
 
 function zoomIn() {
-  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.min(18, amapInstance.getZoom() + 1.15), false); kickAmap(480) }
-  else zoomAt(stageW.value / 2, stageH.value / 2, 1.35)
+  if (effectiveMapMode.value === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.min(18, amapInstance.getZoom() + 1.15), false); kickAmap(480) }
+  else zoomAt(geoBounds.value.ox, geoBounds.value.oy, 1.35)
 }
 function zoomOut() {
-  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.max(10, amapInstance.getZoom() - 1.15), false); kickAmap(480) }
-  else zoomAt(stageW.value / 2, stageH.value / 2, 1 / 1.35)
+  if (effectiveMapMode.value === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoom(Math.max(10, amapInstance.getZoom() - 1.15), false); kickAmap(480) }
+  else zoomAt(geoBounds.value.ox, geoBounds.value.oy, 1 / 1.35)
 }
 function resetRotation() {
   haptic(10)
-  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setRotation?.(0, false); kickAmap(420) }
+  if (effectiveMapMode.value === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setRotation?.(0, false); kickAmap(420) }
   else tacRotation.value = 0
 }
 function focusWaypoint(id: string) {
   const wp = props.waypoints.find(w => w.id === id); if (!wp) return
-  if (props.mapMode === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoomAndCenter(Math.max(amapInstance.getZoom(), 14), [wp.lng, wp.lat], false); kickAmap(600); return }
-  if (tacScale.value < 1) tacScale.value = 1
+  if (effectiveMapMode.value === 'amap' && amapInstance) { isInteracting.value = true; amapInstance.setZoomAndCenter(Math.max(amapInstance.getZoom(), 14), [wp.lng, wp.lat], false); kickAmap(600); return }
+  stopInertia()
+  const minFocus = Math.min(0.95, Math.max(0.72, (geoBounds.value.fitScale || 0.45) * 1.65))
+  if (tacScale.value < minFocus) tacScale.value = minFocus
   const pt = projTac(wp.lng, wp.lat)
-  tacTx.value += insets.value.left + (stageW.value - insets.value.left - insets.value.right) / 2 - pt.x
-  tacTy.value += insets.value.top + (stageH.value - insets.value.top - insets.value.bottom) / 2 - pt.y
+  tacTx.value += geoBounds.value.ox - pt.x
+  tacTy.value += geoBounds.value.oy - pt.y
   clampPan()
 }
 defineExpose({ zoomIn, zoomOut, fitRouteBounds, resetRotation, focusWaypoint })
 
 async function initAmap() {
-  if (props.mapMode !== 'amap' || !props.amapKey.trim() || !amapContainer.value) return
+  if (effectiveMapMode.value !== 'amap' || !props.amapKey.trim() || !amapContainer.value) return
   amapError.value = ''
   const sig = `${props.amapKey.trim()}|${props.amapSecurityCode.trim()}`
   if (amapInstance && amapSig && amapSig !== sig) { amapInstance.destroy(); amapInstance = null; amapReady.value = false }
@@ -580,23 +601,21 @@ async function initAmap() {
   } catch (err: any) { amapReady.value = false; amapError.value = err?.message || '高德底图加载失败' }
 }
 
-watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode, props.amapStyleId], () => { if (props.mapMode === 'amap') initAmap() }, { flush: 'post' })
+watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode, props.amapStyleId], () => {
+  if (effectiveMapMode.value === 'amap') initAmap()
+  else { centerTacticalAt(geoBounds.value.fitScale || 0.45); scheduleDraw() }
+}, { flush: 'post' })
 watch(() => [props.cityName, props.cityCenter?.lng, props.cityCenter?.lat], () => {
-  if (props.mapMode === 'amap' && amapReady.value) { applyAmapLimit(); fitRouteBounds(true) }
-  else if (props.mapMode === 'tactical') {
-    stopInertia(); tacScale.value = geoBounds.value.fitScale || 0.45
-    tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
-  }
+  if (effectiveMapMode.value === 'amap' && amapReady.value) { applyAmapLimit(); fitRouteBounds(true) }
+  else if (effectiveMapMode.value === 'tactical') centerTacticalAt(geoBounds.value.fitScale || 0.45)
 })
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
   const tripChanged = !p || n.split('|')[0] !== p.split('|')[0]
-  if (props.mapMode === 'amap' && amapReady.value) {
+  if (effectiveMapMode.value === 'amap' && amapReady.value) {
     applyAmapLimit(); syncAmap()
     if (tripChanged || props.waypoints.length === 1) fitRouteBounds(true)
-  } else if (props.mapMode === 'tactical' && tripChanged) {
-    stopInertia()
-    tacScale.value = geoBounds.value.fitScale || 0.45
-    tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
+  } else if (effectiveMapMode.value === 'tactical' && tripChanged) {
+    centerTacticalAt(geoBounds.value.fitScale || 0.45)
   }
 })
 
@@ -623,10 +642,10 @@ async function dropPinAt(cx: number, cy: number) {
   if (!stageRef.value) return
   const r = stageRef.value.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top
   haptic([16, 30, 12]); dropPinRipple.value = { x: sx, y: sy }; setTimeout(() => { dropPinRipple.value = null }, 680)
-  const { lng, lat } = props.mapMode === 'amap' && amapInstance && window.AMap
+  const { lng, lat } = effectiveMapMode.value === 'amap' && amapInstance && window.AMap
     ? (() => { const g = amapInstance.containerToLngLat(new window.AMap.Pixel(sx, sy)); return { lng: +g.lng.toFixed(5), lat: +g.lat.toFixed(5) } })()
     : unprojTac(sx, sy)
-  const geo = props.amapKey ? await reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode).catch(() => null) : null
+  const geo = effectiveMapMode.value === 'amap' && props.amapKey ? await reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode).catch(() => null) : null
   emit('drop-pin', { lng, lat, name: geo?.name, address: geo?.address })
 }
 
@@ -641,7 +660,7 @@ const onBlipTouchMove = (e: TouchEvent) => { if (bTimer && e.touches.length === 
 const onBlipClick = (id: string) => { if (bFired) { bFired = false; return } emit('select-waypoint', id) }
 
 function onWheel(e: WheelEvent) {
-  if (props.mapMode === 'amap') return kickAmap(320)
+  if (effectiveMapMode.value === 'amap') return kickAmap(320)
   if (!stageRef.value) return
   stopInertia()
   const r = stageRef.value.getBoundingClientRect()
@@ -652,7 +671,7 @@ function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
   const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node')
   if (!onBlip) { clearLP(); lpTimer = window.setTimeout(() => dropPinAt(e.clientX, e.clientY), 560) }
-  if (props.mapMode === 'amap') {
+  if (effectiveMapMode.value === 'amap') {
     const mv = (ev: MouseEvent) => { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 8) clearLP() }
     const up = () => { clearLP(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up) }
     window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up); return
@@ -695,13 +714,13 @@ function onTouchStart(e: TouchEvent) {
     }
     dblArmed = false; ofZoom = false
     if (!onBlip) lpTimer = window.setTimeout(() => { dragOn = false; dropPinAt(t.clientX, t.clientY) }, 520)
-    if (props.mapMode === 'tactical' && !onBlip) { dragOn = true; isInteracting.value = true }
-    else if (props.mapMode === 'amap') { amapLock = true; kickAmap(400) }
+    if (effectiveMapMode.value === 'tactical' && !onBlip) { dragOn = true; isInteracting.value = true }
+    else if (effectiveMapMode.value === 'amap') { amapLock = true; kickAmap(400) }
   } else if (e.touches.length === 2) {
     dblArmed = false; ofZoom = false; oneFingerZoomHud.value = null; dragOn = false
     const [t0, t1] = [e.touches[0], e.touches[1]]
     twoTap = true; twoT0 = now; twoPos = [t0.clientX, t0.clientY, t1.clientX, t1.clientY]; isInteracting.value = true
-    if (props.mapMode === 'tactical') { const m = tMetrics(t0, t1); pinch = { ...m, a0: m.a, rot: false } }
+    if (effectiveMapMode.value === 'tactical') { const m = tMetrics(t0, t1); pinch = { ...m, a0: m.a, rot: false } }
     else { amapLock = true; kickAmap(500) }
   }
 }
@@ -712,23 +731,23 @@ function onTouchMove(e: TouchEvent) {
     if (Math.hypot(t.clientX - tStart.x, t.clientY - tStart.y) > 10) clearLP()
     if (dblArmed) {
       const dy = t.clientY - ofY
-      if (!ofZoom && Math.abs(dy) > 8) { ofZoom = true; isInteracting.value = true; if (props.mapMode === 'amap' && amapInstance) amapInstance.setStatus({ dragEnable: false }) }
+      if (!ofZoom && Math.abs(dy) > 8) { ofZoom = true; isInteracting.value = true; if (effectiveMapMode.value === 'amap' && amapInstance) amapInstance.setStatus({ dragEnable: false }) }
       if (ofZoom) {
         e.preventDefault(); e.stopPropagation(); oneFingerZoomHud.value = { x: ofAnc.x, y: Math.max(48, ofAnc.y - 44) }
-        if (props.mapMode === 'amap' && amapInstance) { amapInstance.setZoom(Math.max(10, Math.min(18, ofZ + dy * 0.016)), true); syncAmap() }
+        if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setZoom(Math.max(10, Math.min(18, ofZ + dy * 0.016)), true); syncAmap() }
         else zoomAt(ofAnc.x, ofAnc.y, clampScale(ofS * Math.pow(1.0075, dy)) / tacScale.value)
       }
       return
     }
-    if (props.mapMode === 'tactical' && dragOn) {
+    if (effectiveMapMode.value === 'tactical' && dragOn) {
       e.preventDefault()
       const dx = t.clientX - dragL.x, dy = t.clientY - dragL.y
       tacTx.value += dx; tacTy.value += dy; clampPan(); dragV = { vx: dx, vy: dy }; dragL = { x: t.clientX, y: t.clientY }
-    } else if (props.mapMode === 'amap') syncAmap()
+    } else if (effectiveMapMode.value === 'amap') syncAmap()
   } else if (e.touches.length === 2) {
     const [t0, t1] = [e.touches[0], e.touches[1]]
     if (twoTap && twoPos && (Math.hypot(t0.clientX - twoPos[0], t0.clientY - twoPos[1]) > 14 || Math.hypot(t1.clientX - twoPos[2], t1.clientY - twoPos[3]) > 14)) twoTap = false
-    if (props.mapMode === 'tactical' && pinch) {
+    if (effectiveMapMode.value === 'tactical' && pinch) {
       e.preventDefault()
       const m = tMetrics(t0, t1)
       tacTx.value += m.mx - pinch.mx; tacTy.value += m.my - pinch.my; zoomAt(m.mx, m.my, m.d / pinch.d)
@@ -737,7 +756,7 @@ function onTouchMove(e: TouchEvent) {
       if (!pinch.rot && Math.abs(tw) > 8) pinch.rot = true
       if (pinch.rot) tacRotation.value = +((tacRotation.value + da) % 360).toFixed(1)
       pinch.mx = m.mx; pinch.my = m.my; pinch.d = m.d; pinch.a = m.a
-    } else if (props.mapMode === 'amap') syncAmap()
+    } else if (effectiveMapMode.value === 'amap') syncAmap()
   }
 }
 
@@ -747,10 +766,10 @@ function onTouchEnd(e: TouchEvent) {
   if (dblArmed && !e.touches.length) {
     if (ofZoom) {
       ofZoom = false; oneFingerZoomHud.value = null; isInteracting.value = false
-      if (props.mapMode === 'amap' && amapInstance) { amapInstance.setStatus({ dragEnable: true }); kickAmap(240) }
+      if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setStatus({ dragEnable: true }); kickAmap(240) }
     } else {
       haptic(10)
-      if (props.mapMode === 'amap' && amapInstance && window.AMap) {
+      if (effectiveMapMode.value === 'amap' && amapInstance && window.AMap) {
         isInteracting.value = true
         amapInstance.setZoomAndCenter(Math.min(18, amapInstance.getZoom() + 1.2), amapInstance.containerToLngLat(new window.AMap.Pixel(ofAnc.x, ofAnc.y)), false)
         kickAmap(520)
@@ -763,9 +782,9 @@ function onTouchEnd(e: TouchEvent) {
     if (e.changedTouches.length === 1 && Math.hypot(e.changedTouches[0].clientX - tStart.x, e.changedTouches[0].clientY - tStart.y) < 12)
       lastTap = { t: now, x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY }
     pinch = null; amapLock = false
-    if (props.mapMode === 'tactical' && dragOn) {
+    if (effectiveMapMode.value === 'tactical' && dragOn) {
       dragOn = false; Math.hypot(dragV.vx, dragV.vy) > 2.2 ? startInertia(dragV.vx, dragV.vy) : (isInteracting.value = false)
-    } else if (props.mapMode === 'amap') kickAmap(260)
+    } else if (effectiveMapMode.value === 'amap') kickAmap(260)
     else isInteracting.value = false
   }
 }
@@ -777,12 +796,13 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(([en]) => {
       if (!en) return
       const w = Math.round(en.contentRect.width), h = Math.round(en.contentRect.height)
-      if (w > 0 && h > 0) { stageW.value = w; stageH.value = h; if (props.mapMode === 'amap' && amapInstance) { amapInstance.resize?.(); syncAmap() } }
+      if (w > 0 && h > 0) { stageW.value = w; stageH.value = h; if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.resize?.(); syncAmap() } }
     })
     resizeObserver.observe(stageRef.value)
   }
+  if (effectiveMapMode.value === 'tactical') centerTacticalAt(geoBounds.value.fitScale || 0.45)
   runLightUp(); scheduleDraw()
-  if (props.mapMode === 'amap') initAmap()
+  if (effectiveMapMode.value === 'amap') initAmap()
 })
 
 onBeforeUnmount(() => {

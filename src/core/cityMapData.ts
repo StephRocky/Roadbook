@@ -181,7 +181,7 @@ function genFarm(id: string, cx: number, cy: number, cols: number, rows: number,
   }
 }
 
-const isLosSantos = (city: string, wps: Waypoint[]) => {
+export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
   const c = (city || '').trim()
   if (c.includes('洛圣都') || c.toLowerCase().includes('los santos')) return true
   if (!wps.length) return !c
@@ -406,5 +406,5 @@ function buildProcedural(cityName: string, wps: Waypoint[], center?: { lng: numb
 }
 
 export function buildCityVectorMap(cityName: string, waypoints: Waypoint[], center?: { lng: number; lat: number }): CityVectorMap {
-  return isLosSantos(cityName, waypoints) ? buildLosSantos() : buildProcedural(cityName, waypoints, center)
+  return isLosSantosCity(cityName, waypoints) ? buildLosSantos() : buildProcedural(cityName, waypoints, center)
 }

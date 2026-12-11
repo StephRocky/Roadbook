@@ -18,6 +18,7 @@ export function createDemoTrip(): Trip {
     id: 'trip_los_santos_gta_demo_10x',
     title: '洛圣都 48H 战术漫游档案',
     city: '洛圣都',
+    center: { lng: -118.275, lat: 34.038 },
     createdAt: '2026-12-11T09:00:00.000Z',
     days: [
       {
