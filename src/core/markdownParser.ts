@@ -1,4 +1,5 @@
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
+import { resolveCityCenter } from './cityPresets'
 import type { DayPlan, GtaIconKey, TimeConstraint, TimeSlot, Trip } from './types'
 
 const SLOTS: Record<string, [TimeSlot, string]> = {
@@ -34,7 +35,7 @@ export function exportTripToMarkdown(trip: Trip): string {
 }
 
 export const getBlankMarkdownTemplate = () =>
-  `# 我的城市漫游计划\n> 城市: 洛圣都 | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - 2026-12-12 城市初探\n- [ ] 太古里设计酒店 [起点] | 放下行李轻装出发\n- [ ] 人民公园鹤鸣茶社 @上午 | 喝盖碗茶感受慢生活\n- [ ] 宽窄巷子 | 漫步青砖老巷\n- [ ] 蜀风雅韵川剧 @15:00 | 提前 20 分钟检票\n- [ ] 九眼桥 @夜景 | 河岸灯光与微醺夜游\n- [ ] 太古里设计酒店 [终点] | 返回安全屋\n`
+  `# 我的城市漫游计划\n> 城市: 成都 | 语法: \`- [ ] 地点名 @15:00 或 @夜景 [起点/终点] | 备注\`\n\n## Day 1 - 2026-12-12 城市初探\n- [ ] 太古里设计酒店 [起点] | 放下行李轻装出发\n- [ ] 人民公园鹤鸣茶社 @上午 | 喝盖碗茶感受慢生活\n- [ ] 宽窄巷子 | 漫步青砖老巷\n- [ ] 蜀风雅韵川剧 @15:00 | 提前 20 分钟检票\n- [ ] 九眼桥 @夜景 | 河岸灯光与微醺夜游\n- [ ] 太古里设计酒店 [终点] | 返回安全屋\n`
 
 export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Trip {
   let title = '自定义战术行程', city = fallbackCity, day: DayPlan | null = null
@@ -69,7 +70,9 @@ export function parseMarkdownToTrip(md: string, fallbackCity = '洛圣都'): Tri
     body = body.replace(/\(打卡\s*([^)]+)\)/, (_, t) => { checkedInAt = t.trim(); return '' }).trim()
 
     const n = day.waypoints.length
-    let lng = 104.0668 + n * 0.014 * Math.cos(n * 1.2), lat = 30.657 + n * 0.011 * Math.sin(n * 1.4)
+    const base = resolveCityCenter(city)
+    let lng = +(base.lng + n * 0.014 * Math.cos(n * 1.2)).toFixed(5)
+    let lat = +(base.lat + n * 0.011 * Math.sin(n * 1.4)).toFixed(5)
     body = body.replace(/\((-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\)/, (_, x, y) => { lng = Number(x); lat = Number(y); return '' }).trim()
 
     const isStart = /\[起点\]/.test(body), isEnd = /\[终点\]/.test(body)

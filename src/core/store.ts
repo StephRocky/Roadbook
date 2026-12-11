@@ -16,6 +16,14 @@ function loadTrip(): Trip {
     if (raw) {
       const parsed = JSON.parse(raw) as Trip
       if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0 && parsed.days.every((d) => d && Array.isArray(d.waypoints))) {
+        // Auto-repair legacy blank template trips that labeled Chengdu coords as 洛圣都
+        const allWps = parsed.days.flatMap((d) => d.waypoints)
+        if ((parsed.city || '').includes('洛圣都') && allWps.length > 0) {
+          const avgLng = allWps.reduce((s, w) => s + w.lng, 0) / allWps.length
+          if (avgLng > 70 && avgLng < 140) {
+            parsed.city = parsed.title === '我的城市漫游计划' ? '成都' : '自定义城市'
+          }
+        }
         return parsed
       }
     }

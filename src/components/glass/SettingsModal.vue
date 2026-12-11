@@ -7,10 +7,10 @@
       </div>
       <div class="form-scroll">
         <div class="section-label">1. DeepSeek AI 对话接口</div>
-        <label class="field"><span>DeepSeek API Key</span><input v-model="store.state.settings.deepseekApiKey" type="password" autocomplete="off" class="liquid-input" placeholder="sk-..." /></label>
+        <label class="field"><span>DeepSeek API Key</span><input v-model="draft.deepseekApiKey" type="password" autocomplete="off" class="liquid-input" placeholder="sk-..." /></label>
         <div class="grid-2">
-          <label class="field"><span>Base URL</span><input v-model="store.state.settings.deepseekBaseUrl" class="liquid-input" placeholder="https://api.deepseek.com" /></label>
-          <label class="field"><span>模型名称</span><input v-model="store.state.settings.deepseekModel" class="liquid-input" placeholder="deepseek-chat" /></label>
+          <label class="field"><span>Base URL</span><input v-model="draft.deepseekBaseUrl" class="liquid-input" placeholder="https://api.deepseek.com" /></label>
+          <label class="field"><span>模型名称</span><input v-model="draft.deepseekModel" class="liquid-input" placeholder="deepseek-chat" /></label>
         </div>
 
         <div class="section-row">
@@ -19,11 +19,19 @@
             {{ showGuide ? '收起配置与暗黑战术调色指南 ▲' : '如何获取 Key & 配出暗黑战术风底图 ▼' }}
           </button>
         </div>
-        <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="store.state.settings.amapKey" autocomplete="off" class="liquid-input" placeholder="填入并点击「完成」后将自动切换为高德城市详图" /></label>
-        <label class="field"><span>高德安全密钥 (securityJsCode)</span><input v-model="store.state.settings.amapSecurityCode" type="password" autocomplete="off" class="liquid-input" placeholder="与 JS API Key 配套的安全密钥" /></label>
+        <div class="key-status-bar">
+          <span class="status-pill" :class="{ ok: !!draft.amapKey.trim() }">
+            {{ draft.amapKey.trim() ? '✓ 已检测到高德 Key' : '未配置高德 Key（当前使用离线矢量图）' }}
+          </span>
+          <span v-if="isViewingLosSantos" class="status-note">
+            当前为洛圣都虚构演示地图，固定使用 10× 离线矢量底图；切至真实城市将自动启用高德底图
+          </span>
+        </div>
+        <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="draft.amapKey" autocomplete="off" class="liquid-input" placeholder="填入并点击「完成」后将自动切换为高德城市详图" /></label>
+        <label class="field"><span>高德安全密钥 (securityJsCode)</span><input v-model="draft.amapSecurityCode" type="password" autocomplete="off" class="liquid-input" placeholder="与 JS API Key 配套的安全密钥" /></label>
         <label class="field">
           <span>高德自定义地图样式 ID（可选 · 用于暗黑战术风底图）</span>
-          <input v-model="store.state.settings.amapStyleId" autocomplete="off" class="liquid-input" placeholder="粘贴 amap://styles/xxxx 或纯样式 ID，留空则使用默认深/浅色" />
+          <input v-model="draft.amapStyleId" autocomplete="off" class="liquid-input" placeholder="粘贴 amap://styles/xxxx 或纯样式 ID，留空则使用默认深/浅色" />
         </label>
 
         <div v-if="showGuide" class="guide-box">
@@ -80,10 +88,10 @@
         <div class="section-label">3. 地图视图、图标库与密钥安全存储</div>
         <div class="action-row">
           <button class="liquid-btn" @click="store.toggleTheme()">底图主题：{{ store.state.settings.mapTheme === 'dark' ? '暗黑战术' : '浅色清爽' }}</button>
-          <button class="liquid-btn" @click="store.toggleMapMode()">底图模式：{{ store.state.settings.mapMode === 'amap' ? '高德城市详图' : '离线战术城市图' }}</button>
+          <button class="liquid-btn" @click="onToggleMapMode">底图模式：{{ store.state.settings.mapMode === 'amap' ? '高德城市详图' : '离线战术城市图' }}</button>
           <button class="liquid-btn" @click="$emit('open-icons')">浏览战术图标库 (20)</button>
           <button class="liquid-btn" @click="store.toggleKeyStorageMode()">密钥存储：{{ store.state.settings.keyStorageMode === 'session' ? '仅本次会话 (关闭即清)' : '本地持久 (localStorage)' }}</button>
-          <button class="liquid-btn danger" @click="store.clearSensitiveKeys()">清空已存密钥</button>
+          <button class="liquid-btn danger" @click="onClearKeys">清空已存密钥</button>
           <button class="liquid-btn danger" @click="store.resetDemoTrip()">重置示例行程</button>
         </div>
       </div>
@@ -91,19 +99,65 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { AMAP_CONSOLE_URL, AMAP_STYLE_STUDIO_URL, TACTICAL_AMAP_PALETTE, buildAmapTacticalGuideMarkdown } from '@/core/amapGtaGuide'
+import { isLosSantosCity } from '@/core/cityMapData'
+import { resetAmapLoader } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore()
+const draft = reactive({
+  deepseekApiKey: store.state.settings.deepseekApiKey,
+  deepseekBaseUrl: store.state.settings.deepseekBaseUrl,
+  deepseekModel: store.state.settings.deepseekModel,
+  amapKey: store.state.settings.amapKey,
+  amapSecurityCode: store.state.settings.amapSecurityCode,
+  amapStyleId: store.state.settings.amapStyleId
+})
 const hadAmapKey = !!store.state.settings.amapKey.trim()
+const prevAmapSig = `${store.state.settings.amapKey.trim()}|${store.state.settings.amapSecurityCode.trim()}`
 const showGuide = ref(!hadAmapKey)
+const isViewingLosSantos = computed(() =>
+  isLosSantosCity(store.state.trip.city, store.activeDay.value?.waypoints || [])
+)
+
+function commitDraft() {
+  const nextKey = draft.amapKey.trim()
+  const nextSec = draft.amapSecurityCode.trim()
+  const nextSig = `${nextKey}|${nextSec}`
+  if (nextSig !== prevAmapSig) resetAmapLoader()
+  store.state.settings.deepseekApiKey = draft.deepseekApiKey.trim()
+  store.state.settings.deepseekBaseUrl = draft.deepseekBaseUrl.trim() || 'https://api.deepseek.com'
+  store.state.settings.deepseekModel = draft.deepseekModel.trim() || 'deepseek-chat'
+  store.state.settings.amapKey = nextKey
+  store.state.settings.amapSecurityCode = nextSec
+  store.state.settings.amapStyleId = draft.amapStyleId.trim()
+}
+
+function onToggleMapMode() {
+  commitDraft()
+  store.toggleMapMode()
+}
+
+function onClearKeys() {
+  draft.deepseekApiKey = ''
+  draft.amapKey = ''
+  draft.amapSecurityCode = ''
+  store.clearSensitiveKeys()
+}
 
 function handleClose() {
-  if (!hadAmapKey && store.state.settings.amapKey.trim() && store.state.settings.mapMode === 'tactical') {
+  const nextKey = draft.amapKey.trim()
+  const keyChanged = `${nextKey}|${draft.amapSecurityCode.trim()}` !== prevAmapSig
+  commitDraft()
+  if (nextKey && (!hadAmapKey || keyChanged) && store.state.settings.mapMode === 'tactical') {
     store.state.settings.mapMode = 'amap'
-    store.showToast('已检测到高德 Key，自动切换为高德城市详图')
+    store.showToast(
+      isViewingLosSantos.value
+        ? '已保存高德 Key（洛圣都演示路线使用专属离线图，切换真实城市将自动启用高德底图）'
+        : '已检测到高德 Key，自动切换为高德城市详图'
+    )
   }
   emit('close')
 }
@@ -147,6 +201,10 @@ function downloadGuideMd() {
 .section-row .section-label{margin-top:0}
 .guide-toggle{background:rgba(168,85,247,.16);border:1px solid rgba(192,132,252,.35);color:#E9D5FF;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer;transition:background .16s ease}
 .guide-toggle:hover{background:rgba(168,85,247,.28)}
+.key-status-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--badge-bg);border:1px solid var(--divider);font-size:11.5px}
+.status-pill{padding:2px 8px;border-radius:999px;font-weight:700;background:rgba(148,163,184,.16);color:var(--text-secondary)}
+.status-pill.ok{background:rgba(16,185,129,.18);color:#34D399}
+.status-note{color:var(--text-muted);line-height:1.4}
 .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--text-secondary)}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .guide-box{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:16px;background:var(--badge-bg);border:1px solid var(--glass-border);font-size:11.5px;line-height:1.55;color:var(--text-secondary)}

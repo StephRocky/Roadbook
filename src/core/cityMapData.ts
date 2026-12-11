@@ -183,11 +183,11 @@ function genFarm(id: string, cx: number, cy: number, cols: number, rows: number,
 
 export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
   const c = (city || '').trim()
-  if (c.includes('洛圣都') || c.toLowerCase().includes('los santos')) return true
-  if (!wps.length) return !c
+  const isLsName = c.includes('洛圣都') || c.toLowerCase().includes('los santos')
+  if (!wps.length) return isLsName || !c
   const ax = wps.reduce((s, w) => s + w.lng, 0) / wps.length
   const ay = wps.reduce((s, w) => s + w.lat, 0) / wps.length
-  return ax > -119.2 && ax < -117.4 && ay > 33.4 && ay < 34.8
+  return ax > -119.5 && ax < -117.0 && ay > 33.2 && ay < 35.0
 }
 
 let cachedLS: CityVectorMap | null = null
