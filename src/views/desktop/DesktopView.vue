@@ -31,15 +31,23 @@
           <button class="brand-city mono" title="切换城市 / 新建空白地图" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }} ▾</button>
         </div>
         <div class="day-tabs">
-          <button
+          <div
             v-for="d in store.state.trip.days"
             :key="d.id"
-            class="day-tab"
+            class="day-tab-wrap"
             :class="{ active: d.id === store.activeDay.value?.id }"
-            @click="store.setActiveDay(d.id)"
           >
-            Day {{ d.dayIndex }} · {{ d.date.slice(5) }}
-          </button>
+            <button class="day-tab" @click="store.setActiveDay(d.id)">
+              Day {{ d.dayIndex }} · {{ d.date.slice(5) }}
+            </button>
+            <button
+              v-if="store.state.trip.days.length > 1"
+              type="button"
+              class="day-del-btn"
+              :title="`删除 Day ${d.dayIndex}`"
+              @click.stop="askDeleteDay(d)"
+            >×</button>
+          </div>
           <button class="day-tab add-day" title="新增一天日程" @click="store.addDay()">+</button>
         </div>
       </div>
@@ -119,6 +127,15 @@
         <AiChatPanel :closable="true" @close="aiOpen = false" />
       </aside>
     </transition>
+
+    <ConfirmModal
+      v-if="pendingDeleteDay"
+      :title="`确认删除 Day ${pendingDeleteDay.dayIndex}？`"
+      :message="`删除「Day ${pendingDeleteDay.dayIndex} · ${pendingDeleteDay.title}」将会清空该日程内的所有地点（共 ${pendingDeleteDay.count} 个）和路线规划，且无法恢复。`"
+      confirm-text="确认删除日程"
+      @confirm="confirmDeleteDay"
+      @cancel="pendingDeleteDay = null"
+    />
   </div>
 </template>
 
@@ -126,8 +143,10 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
+import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
 import { useTripStore } from '@/core/store'
+import type { DayPlan } from '@/core/types'
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 
@@ -149,8 +168,19 @@ const store = useTripStore()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null)
 const aiOpen = ref(false)
 const newPlaceName = ref('')
+const pendingDeleteDay = ref<{ id: string; dayIndex: number; title: string; count: number } | null>(null)
 const activeWaypoints = computed(() => store.activeDay.value?.waypoints || [])
 const desktopSafeInsets = computed(() => ({ top: 84, right: aiOpen.value ? 392 : 28, bottom: 24, left: 380 }))
+
+function askDeleteDay(d: DayPlan) {
+  pendingDeleteDay.value = { id: d.id, dayIndex: d.dayIndex, title: d.title, count: d.waypoints.length }
+}
+
+function confirmDeleteDay() {
+  if (!pendingDeleteDay.value) return
+  store.removeDay(pendingDeleteDay.value.id)
+  pendingDeleteDay.value = null
+}
 
 function selectAndFocus(id: string) {
   store.state.selectedWaypointId = id
@@ -187,9 +217,13 @@ async function handleQuickAdd() {
 .brand-name{font-weight:800;letter-spacing:.9px;font-size:14px}
 .brand-city{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--badge-bg);border:1px solid var(--divider);color:var(--text-primary);cursor:pointer;transition:all .16s ease}
 .brand-city:hover{border-color:var(--gta-gps);background:rgba(168,85,247,.16)}
-.day-tabs{display:flex;gap:4px}
-.day-tab{padding:6px 12px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .16s ease}
-.day-tab.active{background:var(--badge-bg);border-color:var(--glass-border);color:var(--text-primary)}
+.day-tabs{display:flex;align-items:center;gap:4px}
+.day-tab-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid transparent;transition:all .16s ease}
+.day-tab-wrap.active{background:var(--badge-bg);border-color:var(--glass-border)}
+.day-tab-wrap.active .day-tab{color:var(--text-primary)}
+.day-tab{padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .16s ease}
+.day-del-btn{width:18px;height:18px;margin-right:5px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all .14s ease}
+.day-del-btn:hover{background:rgba(244,63,94,.24);color:#FDA4AF}
 .day-tab.add-day{padding:6px 10px;border:1px dashed var(--divider)}
 .empty-day-box{padding:24px 14px;border-radius:18px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
 .empty-title{font-size:14px;font-weight:700}

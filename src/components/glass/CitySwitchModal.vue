@@ -60,28 +60,46 @@
         </div>
       </div>
     </form>
+
+    <ConfirmModal
+      v-if="pendingAction"
+      :title="pendingAction === 'losSantos' ? '确认切回洛圣都示例路线？' : `确认切换至「${city.trim()}」并清空当前行程？`"
+      :message="confirmMessage"
+      confirm-text="确认清空并切换"
+      @confirm="confirmSwitch"
+      @cancel="pendingAction = null"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import { CITY_PRESETS } from '@/core/cityPresets'
 import { useTripStore } from '@/core/store'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 const store = useTripStore()
 
-const city = ref(store.state.trip.city || '厦门')
+const city = ref(store.state.trip.city || '广州')
 const daysCount = ref(1)
 const title = ref('')
 const loading = ref(false)
+const pendingAction = ref<null | 'create' | 'losSantos'>(null)
 
-function restoreLosSantos() {
+const totalWaypoints = computed(() => store.state.trip.days.reduce((sum, d) => sum + d.waypoints.length, 0))
+const hasExistingTrip = computed(() => totalWaypoints.value > 0 || store.state.trip.days.length > 1)
+const confirmMessage = computed(() => {
+  const target = pendingAction.value === 'losSantos' ? '洛圣都示例路线' : `「${city.value.trim()}」空白地图`
+  return `为避免不同城市的地址与坐标错乱，切换至${target}将会清空当前全部日程（共 ${store.state.trip.days.length} 天、${totalWaypoints.value} 个地点及路线）。如需保留请先在「MD 导入/导出」备份。`
+})
+
+function executeRestoreLosSantos() {
   store.resetDemoTrip()
   emit('close')
 }
 
-async function handleCreate() {
+async function executeCreate() {
   if (!city.value.trim() || loading.value) return
   loading.value = true
   try {
@@ -90,6 +108,24 @@ async function handleCreate() {
   } finally {
     loading.value = false
   }
+}
+
+function restoreLosSantos() {
+  if (hasExistingTrip.value) { pendingAction.value = 'losSantos'; return }
+  executeRestoreLosSantos()
+}
+
+async function handleCreate() {
+  if (!city.value.trim() || loading.value) return
+  if (hasExistingTrip.value) { pendingAction.value = 'create'; return }
+  await executeCreate()
+}
+
+async function confirmSwitch() {
+  const act = pendingAction.value
+  pendingAction.value = null
+  if (act === 'losSantos') executeRestoreLosSantos()
+  else if (act === 'create') await executeCreate()
 }
 </script>
 

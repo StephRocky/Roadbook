@@ -283,6 +283,23 @@ export function useTripStore() {
     showToast(`已新增 Day ${nextIdx}`)
   }
 
+  function removeDay(dayId: string) {
+    if (state.trip.days.length <= 1) {
+      showToast('至少保留 1 天日程')
+      return
+    }
+    const idx = state.trip.days.findIndex((d) => d.id === dayId)
+    if (idx < 0) return
+    const [removed] = state.trip.days.splice(idx, 1)
+    state.trip.days.forEach((d, i) => { d.dayIndex = i + 1 })
+    if (state.activeDayId === dayId || !state.trip.days.some((d) => d.id === state.activeDayId)) {
+      state.activeDayId = state.trip.days[Math.min(idx, state.trip.days.length - 1)].id
+      state.selectedWaypointId = null
+    }
+    state.replayTick++
+    showToast(`已删除「Day ${removed.dayIndex} · ${removed.title}」及其内部地点`)
+  }
+
   function optimizeCurrentDay(): string {
     const day = activeDay.value
     if (!day) return '无有效行程'
@@ -395,7 +412,7 @@ export function useTripStore() {
     state, activeDay, activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
     setActiveDay, toggleTheme, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
     toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
-    addWaypoint, updateWaypoint, createBlankCityTrip, addDay,
+    addWaypoint, updateWaypoint, createBlankCityTrip, addDay, removeDay,
     optimizeCurrentDay, triggerReplay, importMarkdown, exportMarkdown,
     resetDemoTrip, sendAiPrompt, showToast
   }

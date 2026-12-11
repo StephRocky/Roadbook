@@ -26,13 +26,23 @@
     <header class="mobile-top-island liquid-glass">
       <div class="m-day-scroll">
         <button class="m-day-pill city" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }}</button>
-        <button
+        <div
           v-for="d in store.state.trip.days"
           :key="d.id"
-          class="m-day-pill"
+          class="m-day-pill-wrap"
           :class="{ active: d.id === store.activeDay.value?.id }"
-          @click="store.setActiveDay(d.id)"
-        >D{{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
+        >
+          <button class="m-day-pill" @click="store.setActiveDay(d.id)">
+            D{{ d.dayIndex }} · {{ d.date.slice(5) }}
+          </button>
+          <button
+            v-if="store.state.trip.days.length > 1"
+            type="button"
+            class="m-day-del"
+            :title="`删除 Day ${d.dayIndex}`"
+            @click.stop="askDeleteDay(d)"
+          >×</button>
+        </div>
         <button class="m-day-pill" @click="store.addDay()">+</button>
       </div>
       <div class="m-top-actions">
@@ -150,6 +160,15 @@
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      v-if="pendingDeleteDay"
+      :title="`确认删除 Day ${pendingDeleteDay.dayIndex}？`"
+      :message="`删除「Day ${pendingDeleteDay.dayIndex} · ${pendingDeleteDay.title}」将会清空该日程内的所有地点（共 ${pendingDeleteDay.count} 个）和路线规划，且无法恢复。`"
+      confirm-text="确认删除日程"
+      @confirm="confirmDeleteDay"
+      @cancel="pendingDeleteDay = null"
+    />
   </div>
 </template>
 
@@ -157,8 +176,10 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
+import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
 import { useTripStore } from '@/core/store'
+import type { DayPlan } from '@/core/types'
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 
@@ -185,7 +206,18 @@ const store = useTripStore()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null)
 const listScrollRef = ref<HTMLElement | null>(null)
 const newPlaceName = ref('')
+const pendingDeleteDay = ref<{ id: string; dayIndex: number; title: string; count: number } | null>(null)
 const activeWaypoints = computed(() => store.activeDay.value?.waypoints || [])
+
+function askDeleteDay(d: DayPlan) {
+  pendingDeleteDay.value = { id: d.id, dayIndex: d.dayIndex, title: d.title, count: d.waypoints.length }
+}
+
+function confirmDeleteDay() {
+  if (!pendingDeleteDay.value) return
+  store.removeDay(pendingDeleteDay.value.id)
+  pendingDeleteDay.value = null
+}
 const haptic = (ms = 12) => { try { navigator?.vibrate?.(ms) } catch {} }
 
 const viewportH = ref(typeof window !== 'undefined' ? window.innerHeight : 800)
@@ -354,11 +386,15 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 <style scoped>
 .mobile-shell{position:relative;width:100%;height:100%;overflow:hidden}
 .mobile-top-island{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:20;border-radius:999px;padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.m-day-scroll{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.m-day-scroll{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none}
 .m-day-scroll::-webkit-scrollbar{display:none}
-.m-day-pill{padding:6px 11px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.m-day-pill-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid transparent;flex-shrink:0}
+.m-day-pill-wrap.active{background:rgba(168,85,247,.24);border-color:rgba(192,132,252,.45)}
+.m-day-pill-wrap.active .m-day-pill{color:var(--text-primary)}
+.m-day-pill{padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
 .m-day-pill.city{background:var(--badge-bg);border-color:var(--divider);color:var(--text-primary)}
-.m-day-pill.active{background:rgba(168,85,247,.24);border-color:rgba(192,132,252,.45);color:var(--text-primary)}
+.m-day-del{width:18px;height:18px;margin-right:4px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.m-day-del:hover{background:rgba(244,63,94,.24);color:#FDA4AF}
 .m-empty{padding:18px 12px;border-radius:16px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);text-align:center}
 .m-top-actions{display:flex;gap:6px}
 .icon-circle{width:32px;height:32px;border-radius:999px;border:1px solid var(--divider);background:var(--badge-bg);color:var(--text-primary);font-size:14px;cursor:pointer}
