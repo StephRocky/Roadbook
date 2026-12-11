@@ -1,241 +1,177 @@
-# 游乐园风旅游路线规划网站：产品与技术架构方案
+# WAYPOINT · RoadBook 产品与技术架构文档
 
 ## 1. 产品定位与核心理念
 
-打造一款**无账号、无自建后端、纯前端运行**的轻量化国内旅游路线规划与打卡 Web 应用。
-产品将**“实用路径规划”**与**“游乐园式情绪价值”**结合：弱化传统地图繁杂的地理信息，以 Apple 液态玻璃（Liquid Glass）作为悬浮交互层；随着用户输入行程，地点在极简地图上逐个点亮并连线；旅途中点击即可完成打卡，卡通小人随之在路线上移动；最终一键导出游乐园手绘风格的行程纪念海报。
+**WAYPOINT · RoadBook** 是一款**无账号、无后端、纯前端运行**的多站旅游路线规划与路书打卡 Web 应用。产品采用 **Liquid Glass（液态玻璃）** 悬浮交互层叠加双模式地图（离线 Canvas 地图 + 高德 2.0 详图），将“多城/省域时空路径规划”、“无负担即时打卡”、“Markdown 双向路书”与“高清海报导出”统一在单一轻量前端应用中。
 
-### 核心特征
+### 核心设计原则
+- **零后端与本地优先**：所有行程数据、设置与聊天记录保存在浏览器本地（`localStorage` / 可选 `sessionStorage` 存放 API 密钥），不依赖任何自建服务端。
+- **Headless Core + 双端独立视图**：业务逻辑、安全守卫、路径算法与外部服务全部收口在 `src/core/`，桌面端（`DesktopView`）与移动端（`MobileView`）两套页面视图彻底解耦。
+- **高内聚安全边界**：所有字段长度、业务容量、防 XSS/原型链污染、防 SSRF URL 校验与高德坐标合法性均由 `securityConfig.ts`、`inputGuard.ts` 与 `amapGuard.ts` 集中管控。
+- **性能与体积优先**：零重型 UI/状态库依赖（仅 `vue` 单一运行时依赖），辅以增量 2-opt、LRU/预设索引缓存、Canvas 热路径优化与 Vite 懒加载分包。
 
-* **零后端依赖**：数据完全存储在浏览器本地（IndexedDB / LocalStorage），API Key 由用户自行配置并仅保存在本地。
+---
 
-* **极简美学 + 游戏化交互**：高德极简路网底图 + 自定义游乐园风格 SVG/Canvas 覆盖层（发光节点、贝塞尔连线、移动小人）。
+## 2. 技术栈与目录结构
 
-* **架构洁癖**：核心业务逻辑 Headless 化，彻底解耦桌面端与移动端两套独立 View 层，杜绝 `if-else` 响应式面条代码。
+- **框架与构建**：Vue 3.5（`<script setup>` + Composition API，关闭 Options API 与生产 DevTools）+ TypeScript 5.6 + Vite 6（`esbuild` 压缩，ES2022 目标）
+- **状态管理**：原生 Vue `reactive` / `ref` / `computed` 构建的 Headless Store（`src/core/store.ts`）
+- **地图与渲染**：高德地图 JS API 2.0 + 自研高性能离线 Canvas 渲染引擎（`TacticalMapCanvas.vue`）+ 原生 Canvas 2D 海报导出引擎（`posterExporter.ts`）
 
-* **AI 深度协同**：原生兼容 DeepSeek API，通过 Function Calling 自动联动高德地图 API 完成地点核验与时空顺路规划。
-
-## 2. 系统架构设计（Headless + 双端独立视图）
-
-为了保证代码整洁与双端体验极致，项目采用 **Core（逻辑与状态层） + Adapters（外部服务层） + Views（双端独立视图层）** 的分层架构。
-
-```
+```text
 src/
-├── core/                  # Headless 核心层（与 UI 框架/设备完全解耦）
-│   ├── store/             # 全局状态管理（行程数据、当前日期、打卡状态、配置）
-│   ├── engine/            # 算法引擎（时空平衡 TSPTW 排序、坐标投影、离线降级计算）
-│   ├── parser/            # Markdown 模板解析器与生成器
-│   └── exporter/          # 游乐园风 SVG/Canvas 渲染与 PNG 导出引擎
-├── services/              # 外部 API 适配层
-│   ├── deepseek.ts        # DeepSeek Chat Completion & Tool Calling 调度器
-│   ├── amap.ts            # 高德地图 JS API / Web 服务（POI搜索、地理编码）
-│   └── storage.ts         # 本地持久化（IndexedDB 存行程，LocalStorage 存 Key）
-├── views/                 # 双端独立视图层（入口根据设备/视口动态路由加载）
-│   ├── desktop/           # 桌面端：大屏地图画布 + 悬浮液态玻璃侧边栏 + 顶部日期胶囊
-│   └── mobile/            # 移动端：全屏地图画布 + 底部可拖拽液态玻璃抽屉 + 悬浮打卡按钮
-└── assets/
-    └── icons/             # 预置游乐园风卡通 SVG 图标库（美食、景点、酒店、交通等）
-
+├── main.ts                         # 应用入口
+├── App.vue                         # 视口路由壳（Desktop / Mobile）与全局弹窗调度
+├── styles/
+│   └── liquid-glass.css            # Liquid Glass 玻璃拟态、深浅主题与交互动效样式
+├── assets/
+│   └── gta-icons/
+│       ├── icons.ts                # 20 枚分类矢量图标定义与元信息
+│       └── GtaIcon.vue             # 统一图标渲染组件
+├── core/                           # Headless 核心层（状态、算法、解析、安全与预设）
+│   ├── types.ts                    # 核心领域模型（Trip / RegionStop / DayPlan / Waypoint / AppSettings）
+│   ├── store.ts                    # 全局响应式状态、持久化、多站 CRUD、打卡与导入导出调度
+│   ├── securityConfig.ts           # 统一安全规则、字段上限、防注入正则与白名单配置中心
+│   ├── inputGuard.ts               # 输入净化、长度校验、URL 防 SSRF、JSON 防原型链污染与存储守卫
+│   ├── amapGuard.ts                # 虚构地名拦截、中国境内 GCJ-02 坐标边界校验与默认高德空行程生成
+│   ├── routeOptimizer.ts           # 时空平衡路径优化引擎（Haversine + 分段锚定 + 增量 2-opt）
+│   ├── markdownParser.ts           # 多站 Markdown 双向解析器与标准导出器（支持无损往返）
+│   ├── agentSkillTemplate.ts       # 供外部大模型使用的 RoadBook AI Skill 规范模板
+│   ├── cityPresets.ts              # 全国省/市级行政区名称、别名与中心坐标高速索引
+│   ├── cityMapData.ts              # 离线地图多城市/区域水系路网与拓扑轮廓数据
+│   ├── demoData.ts                 # 内置「洛圣都48H漫游档案」示例行程数据
+│   ├── geo.ts                      # 球面距离（Haversine）与基础地理计算
+│   ├── useViewport.ts              # 桌面端 / 移动端视口响应式侦测
+│   ├── useTripViewActions.ts       # 双端复用的行程交互动作组合式函数
+│   └── services/
+│       ├── amap.ts                 # 高德 JS API 动态加载、POI 候选检索与城市地理编码（带缓存）
+│       └── deepseek.ts             # DeepSeek OpenAI 兼容对话与多轮 Tool Calling 调度器
+├── components/
+│   ├── map/
+│   │   ├── TacticalMapCanvas.vue   # 双模式地图画布（高德 2.0 覆盖层 + 离线 Canvas 渲染与动画）
+│   │   └── posterExporter.ts       # 单日竖版卡片 / 多日长图高清 PNG 矢量排版导出引擎
+│   └── glass/                      # 液态玻璃交互弹窗与面板组件
+│       ├── CitySwitchModal.vue     # 多站切换/新建/删站、市级/省级作用域与日期日历管理
+│       ├── QuickAddPlace.vue       # 快捷搜索添点（支持高德 POI 候选与坐标直填）
+│       ├── WaypointFormModal.vue   # 地点详情编辑、起终点/时刻/时段设置、地图选点与表单校验
+│       ├── MarkdownModal.vue       # Markdown 实时同步、导入/导出与 RoadBook Skill 复制下载
+│       ├── AiChatPanel.vue         # DeepSeek AI 对话面板与工具调用日志展示
+│       ├── PosterModal.vue         # 海报画幅预览与下载弹窗
+│       ├── IconPickerModal.vue     # 20 枚分类图标选择器弹窗
+│       ├── IconGalleryModal.vue    # 20 枚图标包浏览、模糊搜索、SVG 复制与 JSON 导出弹窗
+│       ├── SettingsModal.vue       # API Key、Base URL、高德密钥、主题与存储模式配置
+│       └── ConfirmModal.vue        # 通用高风险操作二次确认框
+└── views/
+    ├── desktop/DesktopView.vue     # 桌面端视图（左侧悬浮玻璃面板 + 顶部站点/日程胶囊 + 画布控制）
+    └── mobile/MobileView.vue       # 移动端视图（全屏画布 + 三段式抽屉 + 手势切日/滑动卡片/长按添点）
 ```
 
-## 3. 核心功能模块详解
+---
 
-### 3.1 极简底图与游乐园交互层
+## 3. 核心领域数据模型（`src/core/types.ts`）
 
-* **底图策略（国内 GCJ-02 坐标系）**：
-
-  * **在线模式**：加载高德地图 JS API，应用高度定制的极简 `mapStyle`（隐藏所有商业 POI 文字、广告与杂乱色块，仅保留柔和色调的主干道、水系与绿地轮廓）。
-
-  * **离线降级**：当检测到网络断开或底图加载失败时，自动平滑切换为纯色/微纹理的**拓扑路线视图**，已缓存的地点坐标、连线与小人动画完全不受影响，仍可正常打卡。
-
-* **动态点亮与连线**：
-
-  * 随着用户手动添加、导入 Markdown 或 AI 生成行程，地点节点按顺序产生“微光脉冲”点亮动画，节点之间通过平滑的贝塞尔曲线依次连接。
-
-* **卡通小人与无负担打卡**：
-
-  * **一键打卡**：点击地图节点或列表卡片即可打卡，**无需填写任何文字**，系统自动记录当前精确时间戳 `checkedInAt`。
-
-  * **视觉反馈**：已打卡节点的样式切换为高亮/盖章状态，已走过的路径由虚线变为实线；**卡通小人**沿路径平滑移动到最新打卡点，并触发轻量庆祝微动效。
-
-### 3.2 时空平衡路径优化算法（自由起终点 + 时间窗约束）
-
-不需要复杂的逐向道路导航，核心目标是解决**“既满足特定时间/时段诉求，又在空间上尽量顺路不走回头路”**的平衡问题。
-
-* **自由起终点锚定**：
-
-  * 每天行程允许用户自由指定 **起点（Start）** 和 **终点（End）**，不强制绑定“住宿”概念。
-
-  * 终点可以是起点本身（形成闭环，如回同一家酒店），也可以是另一个地点（如第二天出发的酒店或高铁站），甚至留空（由算法自动决定最优收尾点）。
-
-* **两级时间约束模型**：
-
-  1. **硬时间锚点（Hard Anchor）**：精确到具体时间点（如 `15:00` 话剧演出、预约入馆），在全天序列中作为不可违背的固定锚点。
-
-  2. **软时段偏好（Soft Time Window）**：模糊但关键的体验时段（如 `上午`、`中午/午餐`、`下午`、`傍晚/日落`、`晚上/夜景`）。
-
-* **纯前端时空平衡算法（轻量化 TSPTW）**：
-
-  * **距离计算**：在浏览器本地使用球面距离公式（Haversine）计算两点间直线距离 $d_{ij}$。
-
-  * **分段锚定 + 动态吸附**：将一天按时间轴划分为有序的**锚点/时段区间**（例如：`起点 -> 上午 -> 15:00活动 -> 傍晚/夜景 -> 终点`）。
-
-    * 带时间要求的地点优先归入对应时间区间。
-
-    * **无时间要求的自由地点**：计算其插入各个区间后的**空间绕路增量（Detour Cost）**，自动吸附到最顺路的区间中。
-
-  * **区间内局部优化**：在每个相邻锚点之间，使用 **固定端点的 TSP 算法（最近邻 + 2-opt 局部交换）** 算出最短顺序；若某自由地点为了迁就时间窗导致极端折返（如跨城折返），前端可给出轻量提示供用户微调。
-
-### 3.3 DeepSeek AI 助手与高德 API 协同
-
-兼容 DeepSeek 官方对话接口规范（`POST https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/` 对应的 OpenAI 兼容格式），支持多轮对话微调行程。
-
-* **语义时间提取**：AI 自动识别自然语言中的时间诉求（如“晚上想看洪崖洞夜景”自动标记 `timeWindow: 'night'`，“下午3点有脱口秀”自动标记 `fixedTime: '15:00'`）。
-
-* **Tool Calling（函数调用）协同机制**：
-  为了防止 AI 编造不存在的地点或算错方位，向 DeepSeek 注册以下前端可执行工具：
-
-  1. `search_place(keyword, city)`：调用高德 POI 搜索 API，返回真实的地点名称、地址、精确 GCJ-02 经纬度及分类标签。
-
-  2. `optimize_day_route(dayIndex, startId, endId)`：调用本地时空平衡引擎，结合各点的时间锚点与坐标重排当天顺序，并返回优化前后的总距离与时间冲突检查结果。
-
-  3. `update_itinerary(patch)`：将确认后的增删改操作直接应用到前端状态树，触发地图实时点亮动画。
-
-* **典型对话流**：
-
-  > 用户：“明天从龙翔桥出发，想去灵隐寺、河坊街，下午3点在西湖边有演出，晚上想去钱江新城看夜景，最后回杭州东站。”
-  > $\rightarrow$ DeepSeek 触发 `search_place` 并发查询各点真实坐标，并自动打上 `15:00` 与 `night` 标签
-  > $\rightarrow$ 前端执行时空平衡排序（确保上午顺路去灵隐寺，15:00 前抵达西湖，晚上看夜景后顺路去东站）
-  > $\rightarrow$ DeepSeek 输出自然语言建议，同时调用 `update_itinerary` 更新地图画布。
-
-### 3.4 极简 Markdown 行程模板
-
-用户既可以通过 AI 对话生成行程，也可以导出/编写标准的 `.md` 文件直接拖入网站解析。支持用 `@时间` 或 `@时段` 语法表达时间要求。
-
-```markdown
-# 杭州三日游
-> 城市：杭州
-
-## Day 1 | 2026-10-01
-- [起点] 杭州东站
-- [景点] 灵隐寺 | @上午 建议早点去
-- [美食] 楼外楼 | @中午 午餐
-- [活动] 西湖大剧院演出 | @15:00 提前半小时检票
-- [景点] 钱江新城灯光秀 | @夜景
-- [终点] 龙翔桥亚朵酒店
-```
-
-* **双向同步**：支持一键导出当前行程（含时间约束、已打卡状态与打卡时间戳）为 `.md` 文件，方便归档或跨设备传输。
-
-### 3.5 游乐园风行程路线图导出
-
-不依赖外部生图模型，采用**纯前端矢量排版引擎（SVG $\rightarrow$ 高清 Canvas/PNG）**，保证中文排版锐利、零额外费用、离线可用。
-
-* **视觉元素**：
-
-  * **去地理化蜿蜒路径**：将真实路线抽象为游乐园导览图风格的 S 型或环形卡通道路。
-
-  * **预置卡通 SVG 图标库**：根据地点类别（美食、博物馆、公园、古迹、海滩、交通、住宿、咖啡、夜景等）自动匹配风格统一的卡通地标图标。
-
-  * **时间与打卡信息注入**：未打卡时可展示计划时段/时间点；已打卡的地点在海报上自动盖上“已到达”复古邮戳，并印上实际打卡时间（如 `10:24`）。
-
-* **双画幅支持**：
-
-  * **单日竖版卡片**（如 `9:16` / `3:4`）：适合发小红书、朋友圈或设为手机锁屏。
-
-  * **多日汇总长图 / 折页风**：按天分区块拼接，顶部展示总里程、总打卡数与旅行日期范围。
-
-## 4. UI 与交互规范：Apple 液态玻璃（Liquid Glass）
-
-整体视觉以“通透、悬浮、光影流动”为核心，让地图画布成为绝对主角，所有控件均以液态玻璃材质浮于其上。
-
-* **材质参数**：
-
-  * 半透明背景 + 高斯模糊与饱和度增强：`backdrop-filter: blur(24px) saturate(180%)`。
-
-  * 玻璃边缘高光：使用 `1px solid rgba(255, 255, 255, 0.35)` 配合微弱内阴影 `inset 0 1px 1px rgba(255, 255, 255, 0.4)`，模拟光线折射。
-
-  * 动态对比度适配：卡片内文字采用高对比度深灰/纯白，并辅以极微弱文字阴影，确保在浅色路网底图上依然清晰可读。
-
-* **物理动效**：
-
-  * 抽屉展开、日期胶囊切换、AI 对话框弹出均采用弹簧物理曲线（Spring Animation），避免生硬的线性过渡。
-
-* **双端布局差异**：
-
-  * **Desktop View**：左侧悬浮液态玻璃面板（行程列表 / AI 对话 Tab 切换），顶部居中悬浮日期切换胶囊，右下角悬浮“重排路线 / 导出海报 / 设置 Key”快捷玻璃球。
-
-  * **Mobile View**：全屏地图视野，顶部轻量悬浮日期选择器，底部为三段式可拖拽液态玻璃抽屉（收起态仅露当前下一站 + 一键打卡按钮；半展态看当日列表；全展态进 AI 对话）。
-
-## 5. 核心数据结构与本地存储
-
-所有数据以 JSON 结构持久化在 `IndexedDB` 中，API Key 独立保存在 `localStorage`（仅在发起请求时读取，绝不上传第三方服务器）。
+采用四层结构 **`Trip → RegionStop[] → DayPlan[] → Waypoint[]`**，原生支持跨省、跨城多站行程：
 
 ```typescript
-interface Trip {
-  id: string;
-  title: string;
-  city: string;
-  days: TripDay[];
-  updatedAt: number;
+export type MapScope = 'city' | 'province'
+export type TimeSlot = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night'
+
+export interface TimeConstraint {
+  type: 'none' | 'hard' | 'soft'
+  time?: string      // HH:mm（type === 'hard'）
+  slot?: TimeSlot    // 时段枚举（type === 'soft'）
+  label?: string     // 原始中文展示标签，如「日落」「夜游」
 }
 
-interface TripDay {
-  id: string;
-  date: string;           // YYYY-MM-DD
-  label: string;          // 如 "Day 1"
-  startNodeId?: string;   // 自由指定的起点 ID
-  endNodeId?: string;     // 自由指定的终点 ID
-  nodes: PlaceNode[];
+export interface Waypoint {
+  id: string
+  name: string
+  iconKey: GtaIconKey
+  lng: number
+  lat: number
+  address?: string
+  note?: string
+  timeConstraint: TimeConstraint
+  checkedIn: boolean
+  checkedInAt?: string  // HH:mm
+  isStart?: boolean
+  isEnd?: boolean
 }
 
-type TimeWindow = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night' | 'any';
+export interface DayPlan {
+  id: string
+  dayIndex: number
+  date: string          // YYYY-MM-DD
+  title: string
+  waypoints: Waypoint[]
+  routeDrawn?: boolean  // 仅在「最优排线」校验通过后为 true
+}
 
-interface PlaceNode {
-  id: string;
-  name: string;
-  category: 'scenic' | 'food' | 'hotel' | 'transport' | 'shop' | 'event' | 'other';
-  lng: number;            // GCJ-02 经度
-  lat: number;            // GCJ-02 纬度
-  note?: string;          // 简短备注
-  fixedTime?: string;     // 硬时间锚点，如 "15:00"
-  timeWindow?: TimeWindow;// 软时段偏好，如 "night" (夜景)
-  checkedIn: boolean;     // 是否已打卡
-  checkedInAt?: number;   // 打卡时间戳（点击时自动获取）
-  lockedOrder?: boolean;  // 是否手动锁定顺序
+export interface RegionStop {
+  id: string
+  name: string          // 城市或省份名，如「厦门」「新疆」
+  title: string         // 站点标题（≤ 10 字）
+  scope: MapScope       // 'city' | 'province'
+  center?: { lng: number; lat: number }
+  days: DayPlan[]
+}
+
+export interface Trip {
+  id: string
+  createdAt: string     // YYYY-MM-DD
+  stops: RegionStop[]
 }
 ```
 
-## 6. 推荐技术栈与开发路线图
+---
 
-### 推荐技术栈
+## 4. 核心子系统实现详解
 
-* **框架与构建**：React 18+ / Vue 3 + TypeScript + Vite
+### 4.1 双模式地图与高德守卫（`TacticalMapCanvas.vue` + `amap.ts` + `amapGuard.ts`）
+- **离线地图（`mapMode: 'tactical'`）**：纯 Canvas 2D 渲染，内置多城市/省域轮廓与路网数据、平滑贝塞尔路径、脉冲发光节点、点亮重播动画与定位箭头推进；针对高 DPI 屏与拖拽缩放做了热路径缓存优化。
+- **高德地图 2.0（`mapMode: 'amap'`）**：按需动态注入高德 JS API，支持深浅主题切换、自定义矢量覆盖物、市级/省级视野自适应与真实 POI 搜索（带请求结果缓存）。
+- **静态与运行时守卫（`amapGuard.ts`）**：
+  - 高德模式下自动校验并拦截虚构地名（如洛圣都、夜之城等）及越界坐标（中国境内合法范围 `lng ∈ [72, 136]`、`lat ∈ [3, 55]`）。
+  - 首次切入高德或遇异常时可通过 `createDefaultAmapTrip` 回退至合法默认城市空白行程，避免地图白屏或异常定位。
 
-* **样式与动效**：Tailwind CSS + Framer Motion（实现液态玻璃弹簧动效与小人路径动画）
+### 4.2 时空平衡路径优化引擎（`routeOptimizer.ts`）
+- **约束建模**：支持自由指定 `[起点]`、`[终点]`（可省略或单侧锚定），以及硬时刻（`00:00–23:59`）与 5 类软时段（`morning` / `noon` / `afternoon` / `evening` / `night`）。
+- **分段锚定 + 增量 2-opt**：
+  1. 按时间轴将硬时刻点与软时段点排序并划分时间槽；
+  2. 无时间约束的自由地点按最小绕路增量（Detour Cost）动态吸附至最优区间；
+  3. 每个区间内使用最近邻初始化 + **增量 2-opt 局部交换**（仅计算受影响边差值，避免重复全路径求和），在浏览器端毫秒级输出最优序列与前后总里程对比。
 
-* **状态管理**：Zustand（轻量、天然支持 Headless 抽离与持久化中间件）
+### 4.3 多站 Markdown 双向解析与无损往返（`markdownParser.ts`）
+支持单站与多站（最多 12 站）完整语法，并保证 `exportTripToMarkdown` → `parseMarkdownToTripResult` 无损往返：
 
-* **地图与导出**：高德地图 JS API 2.0 + 自定义 SVG Overlay + `html-to-image` / 原生 Canvas 导出
+```markdown
+# 厦门环岛山海美食之旅
+> 站点: 厦门 [市级] 2026-12-12
 
-### 分阶段开发路线图
+## Day 1: 鹭岛山海环线
+- [x] 00:00 [起点] #train 厦门站南广场 @00:00 (118.1165, 24.4686) | 深夜抵厦备注
+- [ ] #heritage 鼓浪屿日光岩 @上午 (118.0679, 24.4446) | 提前购票登顶
 
-1. **Phase 1：骨架与地图画布（MVP）**
+# 泉州古城
+> 站点: 泉州 [市级] 2026-12-13
 
-   * 搭建 Headless Core + Desktop/Mobile 双端路由壳子。
+## Day 1: 刺桐古城西街
+- [ ] [起点] #train 泉州站高铁出站口 @14:00 (118.5542, 24.9708) | 同日跨城衔接
+```
 
-   * 接入高德极简底图 + 自定义 SVG 发光节点、连线与基础一键打卡。
+- **日期联级规则**：支持显式 `YYYY-MM-DD`、同日跨城衔接（`currFirstDate === prevLastDate`），以及省略起始日自动顺延为 `prevLastDate + 1`。
+- **完整元数据保留**：自动解析并回写打卡状态 `[x]` 与时间戳、起终点标记、`#iconKey`、`@HH:MM` / `@时段` 原始中文标签、坐标 `(lng, lat)` 与备注。
 
-2. **Phase 2：时空算法、Markdown 与 AI 联动**
+### 4.4 DeepSeek AI 协同与 RoadBook Skill（`deepseek.ts` + `agentSkillTemplate.ts`）
+- **内置助手**：直接对接 OpenAI 兼容 Chat Completions 接口，支持最多 4 轮 Tool Calling（单轮最多 6 个工具调用，30 秒超时保护），联动高德 POI 搜索、路线优化与行程增删改。
+- **零成本外部 AI 联动**：`agentSkillTemplate.ts` 内置最新版 RoadBook Markdown 规范，可一键复制/导出给任意大模型生成合规路书，再粘贴回应用解析。
 
-   * 实现自由起终点 + 硬/软时间窗约束的时空平衡排序算法。
+### 4.5 集中安全与输入校验（`securityConfig.ts` + `inputGuard.ts`）
+所有边界与安全策略统一收口：
+- **业务容量**：单日 ≤ 10 地点、单行程 ≤ 12 站点、单站 ≤ 15 天、历史聊天 ≤ 60 条。
+- **文本长度**：`tripTitle` ≤ 10、`dayTitle` ≤ 20、`cityName` 1–20、`waypointName` 1–30、`waypointNote` ≤ 120、`waypointAddress` ≤ 100、`aiPrompt` 1–500。
+- **负载与存储**：Markdown 文本 ≤ 30,000 字符 / ≤ 400 行、上传文件 ≤ 100 KB（仅 `.md` / `.txt`）、单行程 `localStorage` ≤ 512 KB。
+- **安全防线**：高危 HTML/事件处理器/协议注入拦截、控制字符与 Bidi 欺骗字符净化、JSON 反序列化防原型链污染、外部 API Base URL 强制 HTTPS 与私有/云元数据网段拦截（防 SSRF）、密钥支持 `localStorage` / `sessionStorage` 隔离存储。
 
-   * 完成支持 `@时间/@时段` 语法的 Markdown 模板导入/导出。
-
-   * 接入 DeepSeek API 与高德 POI Tool Calling 多轮对话。
-
-3. **Phase 3：视觉精修与游乐园海报导出**
-
-   * 全面打磨 Apple 液态玻璃质感与卡通小人沿路径移动动画。
-
-   * 内置卡通 SVG 图标库，上线单日卡片与多日长图导出功能，并完善离线降级体验。
+### 4.6 高清路线海报导出（`posterExporter.ts`）
+纯前端 Canvas 2D 排版渲染，无需外部生图 API，支持**单日竖版卡片**与**多日汇总长图**两种画幅，自动绘制平滑蜿蜒路线、20 枚分类矢量图标、计划时段与实际打卡时间戳邮戳，直接导出高清 PNG。

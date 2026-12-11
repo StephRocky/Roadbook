@@ -15,7 +15,7 @@
     />
 
     <SettingsModal v-if="settingsOpen" @close="settingsOpen = false" @open-icons="settingsOpen = false; iconsOpen = true" />
-    <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
+    <IconGalleryModal v-if="iconsOpen" @close="iconsOpen = false" />
     <MarkdownModal v-if="markdownOpen" @close="markdownOpen = false" />
     <PosterModal v-if="posterOpen" @close="posterOpen = false" />
     <CitySwitchModal v-if="citySwitchOpen" :mode="citySwitchMode" @close="citySwitchOpen = false" />
@@ -49,7 +49,7 @@ import { useViewport } from '@/core/useViewport'
 
 const DesktopView = defineAsyncComponent(() => import('@/views/desktop/DesktopView.vue'))
 const MobileView = defineAsyncComponent(() => import('@/views/mobile/MobileView.vue'))
-const IconGalleryView = defineAsyncComponent(() => import('@/views/icons/IconGalleryView.vue'))
+const IconGalleryModal = defineAsyncComponent(() => import('@/components/glass/IconGalleryModal.vue'))
 const SettingsModal = defineAsyncComponent(() => import('@/components/glass/SettingsModal.vue'))
 const MarkdownModal = defineAsyncComponent(() => import('@/components/glass/MarkdownModal.vue'))
 const PosterModal = defineAsyncComponent(() => import('@/components/glass/PosterModal.vue'))

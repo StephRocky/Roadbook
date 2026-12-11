@@ -94,4 +94,4 @@ export interface ChatMessage {
   toolLogs?: string[]
 }
 
-export type ActiveAppMode = 'auto' | 'desktop' | 'mobile' | 'icons'
+export type ActiveAppMode = 'auto' | 'desktop' | 'mobile'
