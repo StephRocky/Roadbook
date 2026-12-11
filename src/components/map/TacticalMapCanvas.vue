@@ -201,7 +201,7 @@ const geoBounds = computed(() => {
   const xs = list.length ? list.map(w => w.lng) : [cb.centerLng], ys = list.length ? list.map(w => w.lat) : [cb.centerLat]
   const cLng = (Math.min(...xs) + Math.max(...xs)) / 2, cLat = (Math.min(...ys) + Math.max(...ys)) / 2
   const cosLat = Math.cos((cLat * Math.PI) / 180)
-  const spX = Math.max((Math.max(...xs) - Math.min(...xs)) * cosLat, 0.08), spY = Math.max(Math.max(...ys) - Math.min(...ys), 0.08)
+  const spX = Math.max((Math.max(...xs) - Math.min(...xs)) * cosLat, 0.028), spY = Math.max(Math.max(...ys) - Math.min(...ys), 0.024)
   const sW = Math.max(220, stageW.value - insets.value.left - insets.value.right - 96)
   const sH = Math.max(180, stageH.value - insets.value.top - insets.value.bottom - 96)
   const spread = 2.35
@@ -559,16 +559,21 @@ async function initAmap() {
       amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap() })
       amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
     } else {
-      amapInstance.setMapStyle(style); amapReady.value = true; applyAmapLimit(); syncAmap()
+      amapInstance.setMapStyle(style); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(); fitRouteBounds(false); syncAmap()
     }
   } catch (err: any) { amapReady.value = false; amapError.value = err?.message || '高德底图加载失败' }
 }
 
-watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode], () => { if (props.mapMode === 'amap') initAmap() })
+watch(() => [props.mapMode, props.theme, props.amapKey, props.amapSecurityCode], () => { if (props.mapMode === 'amap') initAmap() }, { flush: 'post' })
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
+  const tripChanged = !p || n.split('|')[0] !== p.split('|')[0]
   if (props.mapMode === 'amap' && amapReady.value) {
     applyAmapLimit(); syncAmap()
-    if (!p || n.split('|')[0] !== p.split('|')[0]) fitRouteBounds(true)
+    if (tripChanged) fitRouteBounds(true)
+  } else if (props.mapMode === 'tactical' && tripChanged) {
+    stopInertia()
+    tacScale.value = geoBounds.value.fitScale || 0.45
+    tacTx.value = 0; tacTy.value = 0; tacRotation.value = 0; clampPan()
   }
 })
 

@@ -1,9 +1,9 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <div class="modal-backdrop" @click.self="handleClose">
     <div class="modal-card liquid-glass-elevated">
       <div class="modal-head">
         <div><h3>引擎与 API 设置（纯前端本地配置）</h3><p class="sub">无账号、不上传任何后端，密钥仅保存在当前浏览器</p></div>
-        <button class="liquid-btn" @click="$emit('close')">完成</button>
+        <button class="liquid-btn" @click="handleClose">完成</button>
       </div>
       <div class="form-scroll">
         <div class="section-label">1. DeepSeek AI 对话接口</div>
@@ -13,7 +13,7 @@
           <label class="field"><span>模型名称</span><input v-model="store.state.settings.deepseekModel" class="liquid-input" placeholder="deepseek-chat" /></label>
         </div>
         <div class="section-label">2. 高德地图 JS API 2.0（@amap/amap-jsapi-loader）</div>
-        <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="store.state.settings.amapKey" autocomplete="off" class="liquid-input" placeholder="填入后可切换高德城市详图、POI 检索与长按逆地理编码" /></label>
+        <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="store.state.settings.amapKey" autocomplete="off" class="liquid-input" placeholder="填入并点击「完成」后将自动切换为高德城市详图" /></label>
         <label class="field"><span>高德安全密钥 (securityJsCode)</span><input v-model="store.state.settings.amapSecurityCode" type="password" autocomplete="off" class="liquid-input" placeholder="与 JS API Key 配套的安全密钥" /></label>
         <p class="security-tip">安全建议：在高德控制台为该 Key 绑定域名白名单与每日配额；若在公共设备使用，建议下方切换为「仅本次会话」。</p>
         <div class="section-label">3. 地图视图与密钥安全存储</div>
@@ -30,8 +30,17 @@
 </template>
 <script setup lang="ts">
 import { useTripStore } from '@/core/store'
-defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
 const store = useTripStore()
+const hadAmapKey = !!store.state.settings.amapKey.trim()
+
+function handleClose() {
+  if (!hadAmapKey && store.state.settings.amapKey.trim() && store.state.settings.mapMode === 'tactical') {
+    store.state.settings.mapMode = 'amap'
+    store.showToast('已检测到高德 Key，自动切换为高德城市详图')
+  }
+  emit('close')
+}
 </script>
 <style scoped>
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}

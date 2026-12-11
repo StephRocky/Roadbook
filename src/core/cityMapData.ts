@@ -292,43 +292,113 @@ function buildLosSantos(): CityVectorMap {
   return cachedLS
 }
 
+const COASTAL_RE = /厦门|青岛|大连|三亚|海口|珠海|深圳|香港|澳门|舟山|威海|烟台|宁波|上海|天津|福州|温州|汕头|北海|湛江|台北|高雄|冲绳|东京|横滨|大阪|神户|悉尼|旧金山|迈阿密|新加坡|济州|釜山|海|岛|湾|港/
+
 function buildProcedural(cityName: string, wps: Waypoint[]): CityVectorMap {
   const seed = hashStr(cityName || 'gta-city'), rd = rng(seed)
   const xs = wps.length ? wps.map((w) => w.lng) : [-118.275], ys = wps.length ? wps.map((w) => w.lat) : [34.038]
   const minW = Math.min(...xs), maxW = Math.max(...xs), minH = Math.min(...ys), maxH = Math.max(...ys)
   const cx = (minW + maxW) / 2, cy = (minH + maxH) / 2
-  const spanX = Math.max(maxW - minW, 0.24), spanY = Math.max(maxH - minH, 0.2)
-  const padX = Math.max(spanX * 0.75, 0.14), padY = Math.max(spanY * 0.75, 0.12)
-  const bounds: CityBounds = { minLng: cx - spanX / 2 - padX, maxLng: cx + spanX / 2 + padX, minLat: cy - spanY / 2 - padY, maxLat: cy + spanY / 2 + padY, centerLng: cx, centerLat: cy }
-  const rx = spanX * 0.55, ry = spanY * 0.55
+  const cosLat = Math.max(0.35, Math.cos((cy * Math.PI) / 180))
+  const routeX = Math.max(maxW - minW, 0.028), routeY = Math.max(maxH - minH, 0.024)
+  const baseSpan = Math.max(routeX * cosLat, routeY)
 
-  const river: LngLat[] = Array.from({ length: 9 }, (_, i) => {
-    const t = i / 8
-    return [r5(bounds.minLng + (bounds.maxLng - bounds.minLng) * t), r5(cy + Math.sin(t * Math.PI * 1.8 + rd() * 0.6) * ry * 0.32)]
-  })
-  const polygons: CityPolygon[] = [
-    { id: 'pt1', kind: 'terrain-low', lod: 0, points: loopPts(cx + rx * 0.85, cy + ry * 0.45, rx * 0.55, ry * 0.65, seed + 1) },
-    { id: 'pt2', kind: 'terrain-mid', lod: 0, points: loopPts(cx + rx * 0.92, cy + ry * 0.48, rx * 0.34, ry * 0.42, seed + 2) },
-    { id: 'pt3', kind: 'terrain-high', lod: 0, points: loopPts(cx + rx * 0.95, cy + ry * 0.5, rx * 0.18, ry * 0.24, seed + 4) },
-    { id: 'pp1', kind: 'park', lod: 0, points: loopPts(cx - rx * 0.25, cy + ry * 0.22, rx * 0.16, ry * 0.12, seed + 11, 16) },
-    { id: 'pp2', kind: 'park', lod: 0, points: loopPts(cx + rx * 0.32, cy - ry * 0.24, rx * 0.18, ry * 0.13, seed + 12, 16) },
-    { id: 'pr', kind: 'water', lod: 0, points: ribbonPts(river, Math.max(0.005, spanY * 0.018)) }
-  ]
-  const roads: CityRoad[] = [
-    { id: 'ri', tier: 'ring', closed: true, lod: 0, points: loopPts(cx, cy, rx * 0.42, ry * 0.38, seed + 21, 14, 0.06) },
-    { id: 'ro', tier: 'ring', closed: true, lod: 0, points: loopPts(cx, cy, rx * 0.82, ry * 0.76, seed + 22, 16, 0.06) },
-    { id: 'ae', tier: 'arterial', lod: 0, points: [[bounds.minLng, cy], [cx, cy], [bounds.maxLng, cy]] },
-    { id: 'an', tier: 'arterial', lod: 0, points: [[cx, bounds.minLat], [cx, cy], [cx, bounds.maxLat]] }
-  ]
-  const sx = Math.max(0.01, spanX * 0.036), sy = Math.max(0.008, spanY * 0.036)
-  wps.slice(0, 8).forEach((w, i) => genDistrict(`pr${i}`, w.lng, w.lat, 7, 6, sx, sy, ((i % 3) - 1) * 7, seed + 100 + i, 0.26, 0, polygons, roads))
+  // Proportional urban block cell size (square in projected screen space)
+  const sy = Math.min(0.0085, Math.max(0.0022, baseSpan * 0.048))
+  const sx = sy / cosLat
+  const padX = Math.max(routeX * 0.72, sx * 12), padY = Math.max(routeY * 0.72, sy * 12)
+  const bounds: CityBounds = {
+    minLng: r5(minW - padX), maxLng: r5(maxW + padX),
+    minLat: r5(minH - padY), maxLat: r5(maxH + padY),
+    centerLng: r5(cx), centerLat: r5(cy)
+  }
+  const rx = (bounds.maxLng - bounds.minLng) * 0.42, ry = (bounds.maxLat - bounds.minLat) * 0.42
+  const isCoastal = COASTAL_RE.test(cityName || '')
 
-  const labels: CityLabel[] = [
-    { id: 'lc', lng: cx, lat: cy + ry * 0.08, text: `${cityName || '战术城'}核心区`, kind: 'district', lod: 0 },
-    { id: 'l1', lng: cx, lat: cy + ry * 0.42, text: '内环高速', kind: 'road', lod: 1 },
-    { id: 'l2', lng: cx, lat: cy + ry * 0.8, text: '外环快速路', kind: 'road', lod: 1 }
+  const polygons: CityPolygon[] = []
+  const roads: CityRoad[] = []
+  const labels: CityLabel[] = []
+
+  // Coastal landmass or inland river ribbon
+  if (isCoastal) {
+    const landRx = rx * 1.18, landRy = ry * 1.12
+    polygons.push(
+      { id: 'pl0', kind: 'land', lod: 0, points: loopPts(cx + rx * 0.14, cy + ry * 0.12, landRx, landRy, seed + 3, 28, 0.12) },
+      { id: 'pb0', kind: 'beach', lod: 0, points: ribbonPts([
+        [r5(cx - rx * 0.78), r5(cy - ry * 0.42)],
+        [r5(cx - rx * 0.25), r5(cy - ry * 0.68)],
+        [r5(cx + rx * 0.42), r5(cy - ry * 0.72)],
+        [r5(cx + rx * 0.88), r5(cy - ry * 0.46)]
+      ], sy * 0.9) }
+    )
+    labels.push({ id: 'lw', lng: r5(cx - rx * 0.72), lat: r5(cy - ry * 0.78), text: `${cityName || '海湾'}海域`, kind: 'water', lod: 0 })
+  } else {
+    const dir = rd() > 0.5 ? 1 : -1
+    const riverY = cy + dir * Math.max(routeY * 0.56, sy * 6.5)
+    const river: LngLat[] = Array.from({ length: 9 }, (_, i) => {
+      const t = i / 8
+      return [r5(bounds.minLng + (bounds.maxLng - bounds.minLng) * t), r5(riverY + Math.sin(t * Math.PI * 1.6 + rd() * 0.5) * ry * 0.18)]
+    })
+    polygons.push({ id: 'pr', kind: 'water', lod: 0, points: ribbonPts(river, sy * 1.15) })
+    labels.push({ id: 'lw', lng: r5(cx + rx * 0.36), lat: r5(riverY), text: `${cityName || '城市'}河道`, kind: 'water', lod: 1 })
+  }
+
+  // Perimeter hills & parks placed outside the route core
+  const hillX = cx + rx * 0.68, hillY = cy + ry * 0.56
+  polygons.push(
+    { id: 'pt1', kind: 'terrain-low', lod: 0, points: loopPts(hillX, hillY, rx * 0.44, ry * 0.42, seed + 1, 22, 0.15) },
+    { id: 'pt2', kind: 'terrain-mid', lod: 0, points: loopPts(hillX + rx * 0.04, hillY + ry * 0.03, rx * 0.27, ry * 0.26, seed + 2, 18, 0.14) },
+    { id: 'pt3', kind: 'terrain-high', lod: 0, points: loopPts(hillX + rx * 0.06, hillY + ry * 0.05, rx * 0.14, ry * 0.13, seed + 4, 16, 0.12) },
+    { id: 'pp1', kind: 'park', lod: 0, points: loopPts(cx - rx * 0.52, cy + ry * 0.44, rx * 0.16, ry * 0.13, seed + 11, 16, 0.14) },
+    { id: 'pp2', kind: 'park', lod: 0, points: loopPts(cx + rx * 0.48, cy - ry * 0.46, rx * 0.15, ry * 0.12, seed + 12, 16, 0.14) }
+  )
+
+  // Route-adapted outer ring highway + orthogonal arterials + route spine
+  const ringRx = Math.max(routeX * 0.74, sx * 10), ringRy = Math.max(routeY * 0.74, sy * 10)
+  roads.push(
+    { id: 'ro', tier: 'ring', closed: true, lod: 0, points: loopPts(cx, cy, ringRx, ringRy, seed + 22, 18, 0.05) },
+    { id: 'ae', tier: 'arterial', lod: 0, points: [[bounds.minLng, r5(cy)], [r5(cx), r5(cy)], [bounds.maxLng, r5(cy)]] },
+    { id: 'an', tier: 'arterial', lod: 0, points: [[r5(cx), bounds.minLat], [r5(cx), r5(cy)], [r5(cx), bounds.maxLat]] }
+  )
+  if (wps.length >= 2) {
+    roads.push({ id: 'ar', tier: 'arterial', lod: 0, points: wps.map((w) => [r5(w.lng), r5(w.lat)] as LngLat) })
+  }
+
+  // Unified axis-aligned district lattice (zero overlap across clustered waypoints)
+  const cols = 6, rows = 5
+  const dw = (cols - 1) * sx, dh = (rows - 1) * sy
+  const stepX = dw + sx * 1.25, stepY = dh + sy * 1.25
+  const placed: [number, number][] = []
+  let distIdx = 0
+
+  const tryPlace = (x: number, y: number, style: 0 | 1 | 2 | 3, tall: number) => {
+    if (placed.length >= 14) return
+    const gx = r5(cx + Math.round((x - cx) / stepX) * stepX)
+    const gy = r5(cy + Math.round((y - cy) / stepY) * stepY)
+    if (placed.some(([px, py]) => Math.abs(gx - px) < dw * 1.06 && Math.abs(gy - py) < dh * 1.06)) return
+    placed.push([gx, gy])
+    genDistrict(`pr${distIdx}`, gx, gy, cols, rows, sx, sy, 0, seed + 100 + distIdx * 17, tall, style, polygons, roads)
+    distIdx++
+  }
+
+  // 1. Place urban core districts along route clusters
+  wps.forEach((w) => tryPlace(w.lng, w.lat, 0, 0.28))
+  // 2. Fill surrounding urban/suburban lattice slots around center
+  const offsets: [number, number, 0 | 1][] = [
+    [0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0],
+    [1, 1, 1], [-1, 1, 1], [1, -1, 1], [-1, -1, 1]
   ]
-  return markRaw({ cityName: cityName || '洛圣都', isCoastal: false, bounds, polygons, roads, labels })
+  for (const [ox, oy, st] of offsets) {
+    tryPlace(cx + ox * stepX, cy + oy * stepY, st, st === 0 ? 0.22 : 0.08)
+  }
+
+  labels.push(
+    { id: 'lc', lng: r5(cx), lat: r5(cy + sy * 1.6), text: `${cityName || '战术城'}核心区`, kind: 'district', lod: 0 },
+    { id: 'lr', lng: r5(cx), lat: r5(cy + ringRy), text: '城市环线快速路', kind: 'road', lod: 1 },
+    { id: 'lp', lng: r5(cx - rx * 0.52), lat: r5(cy + ry * 0.44), text: '生态绿地公园', kind: 'park', lod: 1 },
+    { id: 'lh', lng: r5(hillX), lat: r5(hillY), text: '山地风景区', kind: 'district', lod: 1 }
+  )
+  return markRaw({ cityName: cityName || '洛圣都', isCoastal, bounds, polygons, roads, labels })
 }
 
 export function buildCityVectorMap(cityName: string, waypoints: Waypoint[]): CityVectorMap {
