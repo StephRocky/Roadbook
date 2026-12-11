@@ -16,19 +16,19 @@
         <div class="section-row">
           <div class="section-label">2. 高德地图 JS API 2.0（@amap/amap-jsapi-loader）</div>
           <button type="button" class="guide-toggle" @click="showGuide = !showGuide">
-            {{ showGuide ? '收起配置与 GTA 调色指南 ▲' : '如何获取 Key & 配出 GTA 风格底图 ▼' }}
+            {{ showGuide ? '收起配置与暗黑战术调色指南 ▲' : '如何获取 Key & 配出暗黑战术风底图 ▼' }}
           </button>
         </div>
         <label class="field"><span>高德 Web端 (JS API) Key</span><input v-model="store.state.settings.amapKey" autocomplete="off" class="liquid-input" placeholder="填入并点击「完成」后将自动切换为高德城市详图" /></label>
         <label class="field"><span>高德安全密钥 (securityJsCode)</span><input v-model="store.state.settings.amapSecurityCode" type="password" autocomplete="off" class="liquid-input" placeholder="与 JS API Key 配套的安全密钥" /></label>
         <label class="field">
-          <span>高德自定义地图样式 ID（可选 · 用于 GTA 战术风底图）</span>
+          <span>高德自定义地图样式 ID（可选 · 用于暗黑战术风底图）</span>
           <input v-model="store.state.settings.amapStyleId" autocomplete="off" class="liquid-input" placeholder="粘贴 amap://styles/xxxx 或纯样式 ID，留空则使用默认深/浅色" />
         </label>
 
         <div v-if="showGuide" class="guide-box">
           <div class="guide-head">
-            <strong>高德底图与 GTA 战术风配置指南</strong>
+            <strong>高德底图与暗黑战术风配置指南</strong>
             <div class="guide-links">
               <a :href="AMAP_CONSOLE_URL" target="_blank" rel="noopener noreferrer" class="guide-link">高德控制台 ↗</a>
               <a :href="AMAP_STYLE_STUDIO_URL" target="_blank" rel="noopener noreferrer" class="guide-link">自定义地图平台 ↗</a>
@@ -45,7 +45,7 @@
           </div>
 
           <div class="guide-step">
-            <div class="step-title">二、制作 GTA 战术风自定义底图（与 Key 同账号免费创建）</div>
+            <div class="step-title">二、制作暗黑战术风自定义底图（与 Key 同账号免费创建）</div>
             <ol class="step-list">
               <li>打开「自定义地图平台」，新建样式并选择 <strong>「幻影黑」</strong> 或 <strong>「雅士灰」</strong> 作为底板。</li>
               <li>按下方参考色板调整配色（点击色值即可复制），并<strong>关闭杂乱的商业 POI 图标</strong>。</li>
@@ -54,7 +54,7 @@
           </div>
 
           <div class="palette-list">
-            <div v-for="item in GTA_AMAP_PALETTE" :key="item.element" class="palette-row">
+            <div v-for="item in TACTICAL_AMAP_PALETTE" :key="item.element" class="palette-row">
               <span class="p-group">{{ item.group }}</span>
               <span class="p-name">{{ item.element }}</span>
               <div class="p-chips">
@@ -77,13 +77,14 @@
         </div>
 
         <p class="security-tip">安全建议：在高德控制台为该 Key 绑定域名白名单与每日配额；若在公共设备使用，建议下方切换为「仅本次会话」。</p>
-        <div class="section-label">3. 地图视图与密钥安全存储</div>
+        <div class="section-label">3. 地图视图、图标库与密钥安全存储</div>
         <div class="action-row">
-          <button class="liquid-btn" @click="store.toggleTheme()">底图主题：{{ store.state.settings.mapTheme === 'dark' ? 'GTA 深色战术' : '浅色清爽' }}</button>
-          <button class="liquid-btn" @click="store.toggleMapMode()">底图模式：{{ store.state.settings.mapMode === 'amap' ? '高德城市详图' : '离线 GTA 城市图' }}</button>
+          <button class="liquid-btn" @click="store.toggleTheme()">底图主题：{{ store.state.settings.mapTheme === 'dark' ? '暗黑战术' : '浅色清爽' }}</button>
+          <button class="liquid-btn" @click="store.toggleMapMode()">底图模式：{{ store.state.settings.mapMode === 'amap' ? '高德城市详图' : '离线战术城市图' }}</button>
+          <button class="liquid-btn" @click="$emit('open-icons')">浏览战术图标库 (20)</button>
           <button class="liquid-btn" @click="store.toggleKeyStorageMode()">密钥存储：{{ store.state.settings.keyStorageMode === 'session' ? '仅本次会话 (关闭即清)' : '本地持久 (localStorage)' }}</button>
           <button class="liquid-btn danger" @click="store.clearSensitiveKeys()">清空已存密钥</button>
-          <button class="liquid-btn danger" @click="store.resetDemoTrip()">重置洛圣都示例</button>
+          <button class="liquid-btn danger" @click="store.resetDemoTrip()">重置示例行程</button>
         </div>
       </div>
     </div>
@@ -91,10 +92,10 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue'
-import { AMAP_CONSOLE_URL, AMAP_STYLE_STUDIO_URL, GTA_AMAP_PALETTE, buildAmapGtaGuideMarkdown } from '@/core/amapGtaGuide'
+import { AMAP_CONSOLE_URL, AMAP_STYLE_STUDIO_URL, TACTICAL_AMAP_PALETTE, buildAmapTacticalGuideMarkdown } from '@/core/amapGtaGuide'
 import { useTripStore } from '@/core/store'
 
-const emit = defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore()
 const hadAmapKey = !!store.state.settings.amapKey.trim()
 const showGuide = ref(!hadAmapKey)
@@ -118,22 +119,22 @@ async function copyHex(hex: string) {
 
 async function copyFullGuide() {
   try {
-    await navigator.clipboard.writeText(buildAmapGtaGuideMarkdown())
-    store.showToast('已复制高德与 GTA 底图配置指南')
+    await navigator.clipboard.writeText(buildAmapTacticalGuideMarkdown())
+    store.showToast('已复制高德与暗黑战术底图配置指南')
   } catch {
     store.showToast('复制失败，请使用导出 .md 按钮')
   }
 }
 
 function downloadGuideMd() {
-  const blob = new Blob([buildAmapGtaGuideMarkdown()], { type: 'text/markdown;charset=utf-8' })
+  const blob = new Blob([buildAmapTacticalGuideMarkdown()], { type: 'text/markdown;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'waypoint-amap-gta-guide.md'
+  a.download = 'waypoint-amap-tactical-guide.md'
   a.click()
   URL.revokeObjectURL(url)
-  store.showToast('已导出 waypoint-amap-gta-guide.md')
+  store.showToast('已导出 waypoint-amap-tactical-guide.md')
 }
 </script>
 <style scoped>

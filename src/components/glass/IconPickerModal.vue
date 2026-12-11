@@ -2,7 +2,7 @@
   <div class="modal-backdrop" @click.self="$emit('close')">
     <div class="modal-card liquid-glass-elevated">
       <div class="modal-head">
-        <div><h3>选择 GTA 战术图标 (20)</h3><p class="sub">切换后将同步生效于雷达地图与 PNG 导出海报</p></div>
+        <div><h3>选择战术图标 (20)</h3><p class="sub">切换后将同步生效于雷达地图与 PNG 导出海报</p></div>
         <button class="liquid-btn" @click="$emit('close')">关闭</button>
       </div>
       <div class="icon-grid">

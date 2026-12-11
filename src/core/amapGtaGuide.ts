@@ -1,4 +1,4 @@
-export interface GtaPaletteItem {
+export interface TacticalPaletteItem {
   group: string
   element: string
   color: string
@@ -9,27 +9,27 @@ export interface GtaPaletteItem {
 export const AMAP_CONSOLE_URL = 'https://console.amap.com/dev/index'
 export const AMAP_STYLE_STUDIO_URL = 'https://geohub.amap.com/mapstyle/index'
 
-export const GTA_AMAP_PALETTE: GtaPaletteItem[] = [
-  { group: '区域面', element: '陆地背景 (land)', color: '#0E151F', note: '深蓝灰底色，还原 GTA 战术面板基调' },
+export const TACTICAL_AMAP_PALETTE: TacticalPaletteItem[] = [
+  { group: '区域面', element: '陆地背景 (land)', color: '#0E151F', note: '深蓝灰底色，还原暗黑战术面板基调' },
   { group: '区域面', element: '水系 / 海域 (water)', color: '#071320', stroke: '#1E3A5F', note: '深墨海蓝，突出海岸线与岛屿轮廓' },
   { group: '区域面', element: '绿地 / 公园 (green)', color: '#132624', stroke: '#1E3E37', note: '压暗的战术墨绿，不抢路线紫光' },
   { group: '建筑物', element: '普通楼块 (building)', color: '#1E293B', stroke: '#334155', note: '低对比建筑轮廓，清晰但不杂乱' },
-  { group: '道路', element: '高速 / 快速路 (highway)', color: '#CBD5E1', stroke: '#070A0E', note: '亮灰白主干 + 纯黑外描边（GTA 标志性路网）' },
+  { group: '道路', element: '高速 / 快速路 (highway)', color: '#CBD5E1', stroke: '#070A0E', note: '亮灰白主干 + 纯黑外描边（高辨识战术路网）' },
   { group: '道路', element: '城市主干道 (arterial)', color: '#64748B', stroke: '#0A0E14', note: '中灰主干道，层级分明' },
   { group: '道路', element: '次干道 / 支路 (local)', color: '#334155', note: '细灰线，缩放放大后显现街区肌理' },
   { group: '道路', element: '铁路 / 地铁 (railway)', color: '#785A28', note: '暗琥珀虚线，弱化视觉干扰' },
   { group: '标注', element: '行政区 / 地名标注', color: '#94A3B8', stroke: '#0B1017', note: '保留城市区县与主干道名，降低亮度' },
-  { group: '标注', element: '商业 POI 图标与文字', color: '关闭显示', note: '在自定义地图中取消勾选，避免遮挡 GTA 打卡点' }
+  { group: '标注', element: '商业 POI 图标与文字', color: '关闭显示', note: '在自定义地图中取消勾选，避免遮挡行程打卡点' }
 ]
 
-export function buildAmapGtaGuideMarkdown(): string {
-  const rows = GTA_AMAP_PALETTE.map(
+export function buildAmapTacticalGuideMarkdown(): string {
+  const rows = TACTICAL_AMAP_PALETTE.map(
     (p) => `| ${p.group} | ${p.element} | \`${p.color}\` | ${p.stroke ? `\`${p.stroke}\`` : '—'} | ${p.note} |`
   ).join('\n')
 
-  return `# WAYPOINT 高德地图与 GTA 战术风底图配置指南
+  return `# WAYPOINT 高德地图与暗黑战术风底图配置指南
 
-本工具为纯前端本地运行，不经过任何第三方服务器。按以下两步即可免费接入真实城市详图，并将底图调教为 GTA V 战术雷达风格。
+本工具为纯前端本地运行，不经过任何第三方服务器。按以下两步即可免费接入真实城市详图，并将底图调教为暗黑战术雷达风格。
 
 ---
 
@@ -45,9 +45,9 @@ export function buildAmapGtaGuideMarkdown(): string {
 
 ---
 
-## 二、制作 GTA 战术风自定义底图（可选，强烈推荐）
+## 二、制作暗黑战术风自定义底图（可选，强烈推荐）
 
-高德开放平台免费提供「自定义地图」工具，可按以下参数配出接近 GTA V 暂停菜单的战术地图：
+高德开放平台免费提供「自定义地图」工具，可按以下参数配出高对比度的暗黑战术雷达底图：
 
 1. 打开高德自定义地图平台：${AMAP_STYLE_STUDIO_URL}
 2. 点击 **创建地图样式**，底板模板推荐选择 **「幻影黑」** 或 **「雅士灰」**。

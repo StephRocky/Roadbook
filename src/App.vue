@@ -1,8 +1,8 @@
 <template>
   <div class="app-root">
-    <IconGalleryView v-if="resolvedView === 'icons'" />
+    <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
     <DesktopView
-      v-else-if="resolvedView === 'desktop'"
+      v-else-if="!isMobile"
       @open-settings="settingsOpen = true"
       @open-markdown="markdownOpen = true"
       @open-poster="posterOpen = true"
@@ -16,19 +16,11 @@
       @open-icon-picker="openIconPicker"
     />
 
-    <div class="mode-switcher liquid-glass">
-      <button
-        v-for="m in modes"
-        :key="m.key"
-        class="mode-btn"
-        :class="{ active: store.state.viewMode === m.key }"
-        @click="store.state.viewMode = m.key"
-      >
-        {{ m.label }}
-      </button>
-    </div>
-
-    <SettingsModal v-if="settingsOpen" @close="settingsOpen = false" />
+    <SettingsModal
+      v-if="settingsOpen"
+      @close="settingsOpen = false"
+      @open-icons="openIconGallery"
+    />
     <MarkdownModal v-if="markdownOpen" @close="markdownOpen = false" />
     <PosterModal v-if="posterOpen" @close="posterOpen = false" />
     <IconPickerModal
@@ -50,7 +42,7 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { useTripStore } from '@/core/store'
 import { useViewport } from '@/core/useViewport'
-import type { ActiveAppMode, GtaIconKey } from '@/core/types'
+import type { GtaIconKey } from '@/core/types'
 
 const DesktopView = defineAsyncComponent(() => import('@/views/desktop/DesktopView.vue'))
 const MobileView = defineAsyncComponent(() => import('@/views/mobile/MobileView.vue'))
@@ -61,24 +53,13 @@ const PosterModal = defineAsyncComponent(() => import('@/components/glass/Poster
 const IconPickerModal = defineAsyncComponent(() => import('@/components/glass/IconPickerModal.vue'))
 
 const store = useTripStore()
-const { isMobileWidth } = useViewport(860)
+const { isMobile } = useViewport(860)
 
 const settingsOpen = ref(false)
 const markdownOpen = ref(false)
 const posterOpen = ref(false)
+const iconsOpen = ref(false)
 const iconPickerTargetId = ref<string | null>(null)
-
-const modes: { key: ActiveAppMode; label: string }[] = [
-  { key: 'auto', label: '自适应' },
-  { key: 'desktop', label: '桌面视图' },
-  { key: 'mobile', label: '移动视图' },
-  { key: 'icons', label: '图标库(20)' }
-]
-
-const resolvedView = computed<'desktop' | 'mobile' | 'icons'>(() => {
-  const vm = store.state.viewMode
-  return vm === 'auto' ? (isMobileWidth.value ? 'mobile' : 'desktop') : vm
-})
 
 const iconPickerCurrentKey = computed(() =>
   iconPickerTargetId.value
@@ -88,6 +69,11 @@ const iconPickerCurrentKey = computed(() =>
 
 const openIconPicker = (id: string) => {
   iconPickerTargetId.value = id
+}
+
+function openIconGallery() {
+  settingsOpen.value = false
+  iconsOpen.value = true
 }
 
 function onSelectIcon(key: GtaIconKey) {
@@ -102,35 +88,6 @@ function onSelectIcon(key: GtaIconKey) {
   width: 100%;
   height: 100%;
   overflow: hidden;
-}
-.mode-switcher {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 40;
-  border-radius: 999px;
-  padding: 4px;
-  display: flex;
-  gap: 3px;
-}
-.mode-btn {
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-.mode-btn.active {
-  background: var(--gta-gps);
-  color: #fff;
-}
-@media (max-width: 640px) {
-  .mode-switcher { display: none; }
 }
 .toast-pill {
   position: fixed;

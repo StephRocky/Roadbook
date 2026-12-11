@@ -32,7 +32,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'add_waypoint',
-      description: '将地点添加到当前行程并匹配 GTA 图标与时间约束。',
+      description: '将地点添加到当前行程并匹配战术图标与时间约束。',
       parameters: {
         type: 'object',
         properties: {

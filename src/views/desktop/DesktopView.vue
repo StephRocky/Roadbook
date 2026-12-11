@@ -65,7 +65,7 @@
           :class="{ checked: wp.checkedIn, selected: store.state.selectedWaypointId === wp.id }"
           @click="selectAndFocus(wp.id)"
         >
-          <button class="icon-btn" title="点击更换 GTA 图标" @click.stop="$emit('open-icon-picker', wp.id)">
+          <button class="icon-btn" title="点击更换图标" @click.stop="$emit('open-icon-picker', wp.id)">
             <GtaIcon :icon-key="wp.iconKey" :checked="wp.checkedIn" :size="34" :show-badge="true" />
           </button>
 

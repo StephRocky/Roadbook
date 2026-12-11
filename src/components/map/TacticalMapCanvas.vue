@@ -98,7 +98,7 @@
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: mapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : 'GTA 城市矢量图' }} · {{ zoomDisplayText }}</span>
+      <span class="mono">{{ cityMap.cityName }} · {{ mapMode === 'amap' ? (amapStyleId?.trim() ? 'AMAP 自定义风格' : 'AMAP 城市详图') : '离线战术矢量图' }} · {{ zoomDisplayText }}</span>
       <span v-if="amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 

@@ -3,8 +3,8 @@
     <div class="modal-card liquid-glass-elevated poster-modal">
       <div class="modal-head">
         <div>
-          <h3>导出 GTA 战术路线海报 (PNG)</h3>
-          <p class="sub">去地理化曲线路线 + 打卡时间戳 + 20 枚 GTA 矢量图标</p>
+          <h3>导出战术路线海报 (PNG)</h3>
+          <p class="sub">去地理化曲线路线 + 打卡时间戳 + 20 枚战术矢量图标</p>
         </div>
         <button class="liquid-btn" @click="$emit('close')">关闭</button>
       </div>
@@ -20,7 +20,7 @@
 
       <div class="preview-wrap">
         <div v-if="rendering" class="loading-box">正在渲染高清 2x 战术海报…</div>
-        <img v-else-if="dataUrl" :src="dataUrl" class="poster-img" alt="GTA Route Poster" />
+        <img v-else-if="dataUrl" :src="dataUrl" class="poster-img" alt="Tactical Route Poster" />
       </div>
 
       <div class="footer-row">

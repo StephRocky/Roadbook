@@ -1,8 +1,9 @@
 <template>
   <div class="gallery-page">
     <div class="gallery-header liquid-glass">
-      <div><h2>GTA 战术雷达图标库 · 全套 20 枚</h2><p class="sub">统一 44×44 viewBox · #0A0C0F 粗黑描边 · 双态材质（未打卡 / 已点亮）</p></div>
+      <div><h2>战术雷达图标库 · 全套 20 枚</h2><p class="sub">统一 44×44 viewBox · #0A0C0F 粗黑描边 · 双态材质（未打卡 / 已点亮）</p></div>
       <div class="header-actions">
+        <button class="liquid-pill" @click="$emit('close')">← 返回地图</button>
         <button class="liquid-pill" @click="previewChecked = !previewChecked">当前预览：{{ previewChecked ? '已打卡点亮态' : '未打卡潜行态' }}</button>
         <button class="liquid-pill primary" @click="exportJson">⬇ 导出 20 枚 SVG JSON</button>
       </div>
@@ -27,14 +28,15 @@ import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { buildStandaloneSvgString, GTA_ICON_LIST, ICON_CATEGORIES } from '@/assets/gta-icons/icons'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, IconCategory } from '@/core/types'
+defineEmits<{ (e: 'close'): void }>()
 const store = useTripStore(), activeCat = ref<IconCategory | 'all'>('all'), previewChecked = ref(true)
 const filteredIcons = computed(() => activeCat.value === 'all' ? GTA_ICON_LIST : GTA_ICON_LIST.filter(i => i.category === activeCat.value))
 function copySvg(key: GtaIconKey) { navigator.clipboard?.writeText(buildStandaloneSvgString(key, previewChecked.value, 44)); store.showToast(`已复制 #${key} 独立 SVG 代码`) }
 function exportJson() {
   const data = GTA_ICON_LIST.map(({ key, name, category, accentColor, keywords }) => ({ key, name, category, accentColor, keywords, svgChecked: buildStandaloneSvgString(key, true, 44), svgUnchecked: buildStandaloneSvgString(key, false, 44) }))
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a'); a.href = url; a.download = 'gta-travel-icons-20.json'; a.click(); URL.revokeObjectURL(url)
-  store.showToast('已导出 20 枚 GTA 图标包 JSON')
+  const a = document.createElement('a'); a.href = url; a.download = 'waypoint-tactical-icons-20.json'; a.click(); URL.revokeObjectURL(url)
+  store.showToast('已导出 20 枚战术图标包 JSON')
 }
 </script>
 <style scoped>
