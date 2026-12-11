@@ -39,7 +39,7 @@ async function renderPoster() {
 const switchMode = (m: 'single' | 'all') => { exportMode.value = m; renderPoster() }
 function downloadPng() {
   if (!dataUrl.value) return
-  const baseName = sanitizeFilename(`${store.activeCity.value || 'waypoint'}-${exportMode.value === 'single' ? `day${store.activeDay.value?.dayIndex ?? 1}` : 'full-trip'}`, 'waypoint-poster')
+  const baseName = sanitizeFilename(`${store.activeCity.value || 'roadbook'}-${exportMode.value === 'single' ? `day${store.activeDay.value?.dayIndex ?? 1}` : 'full-trip'}`, 'roadbook-poster')
   const a = document.createElement('a'); a.href = dataUrl.value
   a.download = `${baseName}.png`
   a.click(); store.showToast('高清路线海报已导出')

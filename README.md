@@ -1,4 +1,4 @@
-# WAYPOINT · RoadBook
+# RoadBook
 
 旅游路书与多站路线规划工具（Vue 3 + TypeScript + Vite）。打开即用，所有行程与 API 密钥均保存在本地浏览器中。
 

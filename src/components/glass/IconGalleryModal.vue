@@ -126,7 +126,7 @@ function exportJson() {
     svgUnchecked: buildStandaloneSvgString(key, false, 44)
   }))
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a'); a.href = url; a.download = 'waypoint-icons-20.json'; a.click(); URL.revokeObjectURL(url)
+  const a = document.createElement('a'); a.href = url; a.download = 'roadbook-icons-20.json'; a.click(); URL.revokeObjectURL(url)
   store.showToast('已导出 20 枚图标包 JSON')
 }
 </script>

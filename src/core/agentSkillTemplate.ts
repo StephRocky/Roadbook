@@ -1,14 +1,14 @@
-export const AGENT_SKILL_FILENAME = 'waypoint-roadbook-skill.md'
+export const AGENT_SKILL_FILENAME = 'roadbook-skill.md'
 
 export function getAgentSkillMarkdown(): string {
   return `---
-name: waypoint-roadbook-planner
-description: 将用户的旅行想法规划为 WAYPOINT 路书地图可直接导入的多站点 Markdown 行程文档（每个城市/省级大区为独立块，支持直接拼接、市级/省级地图、同日跨城转场、时间锚点、20 枚图标、起终点与高德 GCJ-02 坐标）。
+name: roadbook-planner
+description: 将用户的旅行想法规划为 RoadBook 路书地图可直接导入的多站点 Markdown 行程文档（每个城市/省级大区为独立块，支持直接拼接、市级/省级地图、同日跨城转场、时间锚点、20 枚图标、起终点与高德 GCJ-02 坐标）。
 ---
 
-# WAYPOINT 路书生成规范（RoadBook Skill）
+# RoadBook 路书生成规范（RoadBook Skill）
 
-当用户向你咨询旅游攻略、行程规划或路线修改时，请先用自然对话确认目的地（单个或多个城市/省份）、天数、节奏与必去地点；在输出最终行程时，**必须严格遵守下方 Markdown 协议**，以便用户直接复制/下载并粘贴进 WAYPOINT 地图应用。
+当用户向你咨询旅游攻略、行程规划或路线修改时，请先用自然对话确认目的地（单个或多个城市/省份）、天数、节奏与必去地点；在输出最终行程时，**必须严格遵守下方 Markdown 协议**，以便用户直接复制/下载并粘贴进 RoadBook 地图应用。
 
 ## 1. 文档结构规范（每个地址范围独立成块，多城直接拼接）
 

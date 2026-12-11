@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2638"/>
+      <stop offset="55%" stop-color="#0D1117"/>
+      <stop offset="100%" stop-color="#151029"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="10" y1="4" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.4"/>
+      <stop offset="45%" stop-color="#A855F7" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="glassShine" x1="12" y1="4" x2="36" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mapLight" x1="12" y1="16" x2="32" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.07"/>
+    </linearGradient>
+    <linearGradient id="mapDark" x1="22" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="route" x1="17" y1="39" x2="46" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.1" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Liquid Glass Squircle -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
+  <path d="M18 3h28c8.284 0 15 6.716 15 15v7C48 19 34 17 3 25v-7C3 9.716 9.716 3 18 3z" fill="url(#glassShine)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#rim)" stroke-width="1.5"/>
+
+  <!-- Folded RoadBook Map-Book Panels (4 Folds) -->
+  <path d="M11 20 L21.5 16.5 V44.5 L11 48 Z" fill="url(#mapLight)"/>
+  <path d="M21.5 16.5 L32 20 V48 L21.5 44.5 Z" fill="url(#mapDark)"/>
+  <path d="M32 20 L42.5 16.5 V44.5 L32 48 Z" fill="url(#mapLight)"/>
+  <path d="M42.5 16.5 L53 20 V48 L42.5 44.5 Z" fill="url(#mapDark)"/>
+  <path d="M11 20 L21.5 16.5 L32 20 L42.5 16.5 L53 20 V48 L42.5 44.5 L32 48 L21.5 44.5 L11 48 Z" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M21.5 16.5 V44.5 M32 20 V48 M42.5 16.5 V44.5" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+
+  <!-- Glowing S-Curve Route -->
+  <path
+    d="M17.5 36 C19 26.5 27.5 27.5 32.5 32 C37.5 36.5 43.5 36.5 46.5 30.5"
+    stroke="url(#route)"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    fill="none"
+    filter="url(#glow)"
+  />
+
+  <!-- Cyan Start Dot -->
+  <circle cx="16.5" cy="40.5" r="3" fill="#38BDF8" filter="url(#glow)"/>
+  <circle cx="16.5" cy="40.5" r="1.4" fill="#E0F2FE"/>
+
+  <!-- Emerald Destination Pin -->
+  <path d="M47 19.5 C44.2 19.5 42 21.7 42 24.5 C42 27.9 46.2 31.3 46.7 31.7 C46.88 31.85 47.12 31.85 47.3 31.7 C47.8 31.3 52 27.9 52 24.5 C52 21.7 49.8 19.5 47 19.5 Z" fill="#34D399" filter="url(#glow)"/>
+  <circle cx="47" cy="24.5" r="2.1" fill="#0D1117"/>
+</svg>
