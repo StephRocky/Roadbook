@@ -16,12 +16,12 @@ const mk = (rows: Row[]): Waypoint[] =>
 export function createDemoTrip(): Trip {
   return {
     id: 'trip_los_santos_gta_demo_10x',
-    createdAt: '2026-12-11T09:00:00.000Z',
+    createdAt: '2026-12-12',
     stops: [
       {
         id: 'stop_los_santos',
         name: '洛圣都',
-        title: '洛圣都 48H 漫游档案',
+        title: '洛圣都48H漫游档案',
         scope: 'city',
         center: { lng: -118.275, lat: 34.038 },
         days: [
@@ -46,7 +46,7 @@ export function createDemoTrip(): Trip {
               ['wp_ls_202','洛圣都改车王（伯顿总店）','shopping',-118.2886,34.0725,'伯顿区 · 拉斯拉古纳斯大道','升级涡轮增压、碳纤维尾翼与底盘霓虹灯',{ type:'soft', slot:'morning', label:'上午' }],
               ['wp_ls_203','格罗夫街（戴维斯老城区）','heritage',-118.2582,33.9912,'戴维斯区 · 格罗夫街环岛','传奇环形死胡同与复古街头涂鸦墙致敬',{ type:'none' }],
               ['wp_ls_204','拉梅萨复古车库咖啡馆','cafe',-118.2124,34.0285,'拉梅萨工业区 · 流行街','东区独立手冲咖啡与黑胶唱片淘货',{ type:'soft', slot:'afternoon', label:'下午' }],
-              ['wp_ls_205','镜公园湖畔精酿酒馆','bar',-118.2078,34.0582,'镜公园 · 东镜湖环路','湖畔落日精酿与独立乐队演出',{ type:'soft', slot:'evening', label:'晚餐' }],
+              ['wp_ls_205','镜公园湖畔精酿酒馆','bar',-118.2078,34.0582,'镜公园 · 东镜湖环路','湖畔落日精酿与独立乐队演出',{ type:'soft', slot:'evening', label:'傍晚' }],
               ['wp_ls_206','钻石度假村 & 霓虹夜景','night',-118.2022,34.0842,'东好麦坞 · 镜公园大道北端','顶层无边泳池派对，48H 行动圆满收官',{ type:'hard', time:'21:00', label:'21:00' },undefined,2]
             ])
           }
