@@ -1,5 +1,5 @@
 import { SECURITY_CONFIG, type SecurityFieldKey, type TextFieldRule } from './securityConfig'
-import type { AppSettings, DayPlan, GtaIconKey, TimeConstraint, TimeSlot, Trip, Waypoint } from './types'
+import type { AppSettings, DayPlan, GtaIconKey, MapScope, RegionStop, TimeConstraint, TimeSlot, Trip, Waypoint } from './types'
 
 export type ValidationResult<T = string> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -49,7 +49,9 @@ export function validateField(
     return { ok: false, error: `${rule.label}包含不安全字符或脚本片段，请修改后重试` }
   }
 
-  let cleaned = rawStr.replace(SECURITY_CONFIG.injection.controlCharsPattern, '')
+  let cleaned = rawStr
+    .replace(SECURITY_CONFIG.injection.controlCharsPattern, '')
+    .replace(SECURITY_CONFIG.injection.htmlTagPattern, '')
   cleaned = rule.allowNewline ? cleaned.replace(/\r\n?/g, '\n') : cleaned.replace(/[\r\n\t]+/g, ' ')
   cleaned = cleaned.trim()
 
@@ -88,6 +90,13 @@ export function validateApiBaseUrl(raw: string, fallback = 'https://api.deepseek
     return { ok: false, error: '接口地址格式不正确，请使用 https:// 开头的完整地址' }
   }
 
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: '接口地址不允许携带内嵌账号或密码' }
+  }
+  if (parsed.search || parsed.hash) {
+    return { ok: false, error: '接口基础地址不允许携带查询参数或锚点片段' }
+  }
+
   const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
   const protocolOk =
     SECURITY_CONFIG.network.allowedProtocols.includes(parsed.protocol) ||
@@ -98,10 +107,10 @@ export function validateApiBaseUrl(raw: string, fallback = 'https://api.deepseek
   }
 
   if (SECURITY_CONFIG.network.blockedHostPatterns.some((re) => re.test(parsed.hostname))) {
-    return { ok: false, error: '不允许使用该主机地址作为接口地址' }
+    return { ok: false, error: '不允许使用内网或受限主机地址作为接口地址' }
   }
 
-  return { ok: true, value: trimmed.replace(/\/+$/, '') }
+  return { ok: true, value: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '') }
 }
 
 /** 校验 ISO 日期字符串（YYYY-MM-DD 且为合法公历日期、在配置年份范围内） */
@@ -175,11 +184,21 @@ export function validateUploadFile(file: File): ValidationResult<File> {
   if (!extOk) {
     return { ok: false, error: `仅支持上传 ${SECURITY_CONFIG.payload.allowedUploadExtensions.join(' / ')} 格式文件` }
   }
+  if (file.size <= 0) {
+    return { ok: false, error: '上传的文件内容为空，请检查后重试' }
+  }
   if (file.size > SECURITY_CONFIG.payload.maxUploadFileBytes) {
     const kb = Math.round(SECURITY_CONFIG.payload.maxUploadFileBytes / 1024)
     return { ok: false, error: `文件体积超过上限（最大 ${kb} KB）` }
   }
   return { ok: true, value: file }
+}
+
+/** 转义注入 AI System Prompt 数据块中的标签边界字符，防止 Prompt 逃逸 */
+export function escapePromptData(raw: string): string {
+  return raw
+    .replace(SECURITY_CONFIG.injection.controlCharsPattern, '')
+    .replace(/[<>]/g, (ch) => (ch === '<' ? '＜' : '＞'))
 }
 
 /** 净化导出文件名（防止路径穿越字符与非法符号） */
@@ -208,8 +227,9 @@ export function sanitizeWaypoint(raw: Partial<Waypoint>, fallbackId: string): Wa
   const name = sanitizeField(raw.name, 'waypointName') || '未命名地点'
   const note = sanitizeField(raw.note, 'waypointNote')
   const address = sanitizeField(raw.address, 'waypointAddress')
-  const lng = typeof raw.lng === 'number' && Number.isFinite(raw.lng) ? raw.lng : 0
-  const lat = typeof raw.lat === 'number' && Number.isFinite(raw.lat) ? raw.lat : 0
+  const validCoord = typeof raw.lng === 'number' && typeof raw.lat === 'number' && isValidGlobalCoord(raw.lng, raw.lat)
+  const lng = validCoord ? raw.lng! : 0
+  const lat = validCoord ? raw.lat! : 0
   const checkedIn = Boolean(raw.checkedIn)
   const checkedInAt = checkedIn && typeof raw.checkedInAt === 'string' && isValidHHMM(raw.checkedInAt) ? raw.checkedInAt.trim() : undefined
 
@@ -229,35 +249,85 @@ export function sanitizeWaypoint(raw: Partial<Waypoint>, fallbackId: string): Wa
   }
 }
 
-/** 净化整份 Trip（严格应用天数上限、每日地点上限、字段长度与防注入清洗） */
-export function sanitizeTrip(raw: Trip): Trip {
-  const city = sanitizeField(raw.city, 'cityName') || '广州'
-  const title = sanitizeField(raw.title, 'tripTitle') || sliceChars(`${city}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
-  const today = new Date().toISOString().slice(0, 10)
-  const days: DayPlan[] = (Array.isArray(raw.days) ? raw.days : [])
-    .slice(0, SECURITY_CONFIG.limits.maxDaysPerTrip)
-    .map((d, idx) => ({
-      id: typeof d?.id === 'string' && d.id.trim() ? sliceChars(d.id.trim(), 48) : `day_${Date.now()}_${idx + 1}`,
-      dayIndex: idx + 1,
-      date: typeof d?.date === 'string' && isValidIsoDate(d.date) ? d.date : today,
-      title: sanitizeField(d?.title, 'dayTitle') || `Day ${idx + 1}`,
-      waypoints: (Array.isArray(d?.waypoints) ? d.waypoints : [])
-        .slice(0, SECURITY_CONFIG.limits.maxWaypointsPerDay)
-        .map((w, wi) => sanitizeWaypoint(w || {}, `wp_${idx}_${wi}`))
-    }))
+const addDaysSafe = (base: string, off: number): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(base)
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date()
+  d.setDate(d.getDate() + off)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
-  const center =
-    raw.center && isValidGlobalCoord(raw.center.lng, raw.center.lat)
-      ? { lng: raw.center.lng, lat: raw.center.lat }
-      : undefined
+/** 净化整份 Trip（严格应用站点数上限、天数上限、每日地点上限、单一起终点、日期无交叉与防注入清洗） */
+export function sanitizeTrip(raw: Trip): Trip {
+  const today = new Date().toISOString().slice(0, 10)
+  const rawStops = Array.isArray(raw?.stops) ? raw.stops : []
+  const stops: RegionStop[] = rawStops
+    .slice(0, SECURITY_CONFIG.limits.maxStopsPerTrip)
+    .map((s, si) => {
+      const rawCity = sanitizeField(s?.name, 'cityName')
+      const name = rawCity && SECURITY_CONFIG.fields.cityName.allowedPattern.test(rawCity) ? rawCity : '广州'
+      const scope: MapScope = s?.scope === 'province' ? 'province' : 'city'
+      const center =
+        s?.center && isValidGlobalCoord(s.center.lng, s.center.lat)
+          ? { lng: s.center.lng, lat: s.center.lat }
+          : undefined
+      const days: DayPlan[] = (Array.isArray(s?.days) ? s.days : [])
+        .slice(0, SECURITY_CONFIG.limits.maxDaysPerTrip)
+        .map((d, idx) => {
+          let seenStart = false
+          let seenEnd = false
+          const waypoints = (Array.isArray(d?.waypoints) ? d.waypoints : [])
+            .slice(0, SECURITY_CONFIG.limits.maxWaypointsPerDay)
+            .map((w, wi) => {
+              const clean = sanitizeWaypoint(w || {}, `wp_${si}_${idx}_${wi}`)
+              if (clean.isStart) {
+                if (seenStart) clean.isStart = false
+                else seenStart = true
+              }
+              if (clean.isEnd) {
+                if (seenEnd) clean.isEnd = false
+                else seenEnd = true
+              }
+              return clean
+            })
+          return {
+            id: typeof d?.id === 'string' && d.id.trim() ? sliceChars(d.id.trim(), 48) : `day_${Date.now()}_${si}_${idx + 1}`,
+            dayIndex: idx + 1,
+            date: typeof d?.date === 'string' && isValidIsoDate(d.date) ? d.date : today,
+            title: sanitizeField(d?.title, 'dayTitle') || `${name}探索 Day ${idx + 1}`,
+            routeDrawn: Boolean(d?.routeDrawn),
+            waypoints
+          }
+        })
+      const stopTitle =
+        sanitizeField(s?.title, 'tripTitle') || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
+      return {
+        id: typeof s?.id === 'string' && s.id.trim() ? sliceChars(s.id.trim(), 48) : `stop_${Date.now()}_${si + 1}`,
+        name,
+        title: stopTitle,
+        scope,
+        center,
+        days
+      }
+    })
+    .filter((s) => s.days.length > 0)
+
+  // 保证反序列化后站内日期递增且跨站日期无交叉
+  for (let i = 0; i < stops.length; i++) {
+    const prevLast = i > 0 ? stops[i - 1].days[stops[i - 1].days.length - 1]?.date : undefined
+    let baseDate = stops[i].days[0].date
+    if (prevLast && baseDate < prevLast) baseDate = prevLast
+    stops[i].days.forEach((d, idx) => {
+      d.dayIndex = idx + 1
+      const minDate = addDaysSafe(baseDate, idx)
+      if (idx === 0) d.date = baseDate
+      else if (d.date < minDate) d.date = minDate
+    })
+  }
 
   return {
-    id: typeof raw.id === 'string' && raw.id.trim() ? sliceChars(raw.id.trim(), 64) : `trip_${Date.now()}`,
-    title,
-    city,
-    center,
-    createdAt: typeof raw.createdAt === 'string' && raw.createdAt.trim() ? sliceChars(raw.createdAt.trim(), 32) : today,
-    days
+    id: typeof raw?.id === 'string' && raw.id.trim() ? sliceChars(raw.id.trim(), 64) : `trip_${Date.now()}`,
+    createdAt: typeof raw?.createdAt === 'string' && isValidIsoDate(raw.createdAt) ? raw.createdAt : (stops[0]?.days[0]?.date || today),
+    stops
   }
 }
 

@@ -24,6 +24,8 @@ export type GtaIconKey =
 
 export type TimeSlot = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night'
 
+export type MapScope = 'city' | 'province'
+
 export interface TimeConstraint {
   type: 'none' | 'hard' | 'soft'
   /** HH:mm when type === 'hard' */
@@ -54,15 +56,23 @@ export interface DayPlan {
   date: string
   title: string
   waypoints: Waypoint[]
+  /** 仅在点击「优化路线」校验通过后才绘制路线；导入或手工编辑时为 false */
+  routeDrawn?: boolean
+}
+
+export interface RegionStop {
+  id: string
+  name: string
+  title: string
+  scope: MapScope
+  center?: { lng: number; lat: number }
+  days: DayPlan[]
 }
 
 export interface Trip {
   id: string
-  title: string
-  city: string
-  center?: { lng: number; lat: number }
   createdAt: string
-  days: DayPlan[]
+  stops: RegionStop[]
 }
 
 export interface AppSettings {

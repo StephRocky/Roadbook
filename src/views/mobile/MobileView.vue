@@ -9,8 +9,10 @@
       :amap-key="store.state.settings.amapKey"
       :amap-security-code="store.state.settings.amapSecurityCode"
       :replay-tick="store.state.replayTick"
-      :city-name="store.state.trip.city"
-      :city-center="store.state.trip.center"
+      :city-name="store.activeCity.value"
+      :map-scope="store.activeScope.value"
+      :route-drawn="!!store.activeDay.value?.routeDrawn"
+      :city-center="store.activeCenter.value"
       :safe-insets="mapSafeInsets"
       :picking-label="pickingLabel"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
@@ -23,18 +25,40 @@
     />
 
     <header class="mobile-top-island liquid-glass">
-      <div class="m-day-scroll">
-        <button class="m-day-pill city" @click="$emit('open-city-switch')">📍 {{ store.state.trip.city }}</button>
-        <div v-for="d in store.state.trip.days" :key="d.id" class="m-day-pill-wrap" :class="{ active: d.id === store.activeDay.value?.id }">
-          <button class="m-day-pill" @click="store.setActiveDay(d.id)">D{{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
-          <button v-if="store.state.trip.days.length > 1" type="button" class="m-day-del" :title="`删除 Day ${d.dayIndex}`" @click.stop="askDeleteDay(d)">×</button>
+      <div class="m-day-scroll" @touchstart.stop>
+        <div
+          v-for="s in store.state.trip.stops"
+          :key="s.id"
+          class="m-day-pill-wrap"
+          :class="{ active: s.id === store.activeStop.value?.id }"
+        >
+          <button class="m-day-pill" @click="store.setActiveStop(s.id)">
+            <span class="m-scope-dot" :class="s.scope">{{ s.scope === 'province' ? '省' : '市' }}</span>
+            {{ s.name }}
+          </button>
+          <button
+            v-if="store.state.trip.stops.length > 1"
+            type="button"
+            class="m-day-del"
+            :title="`移除站点 ${s.name}`"
+            @click.stop="pendingDeleteStop = { id: s.id, name: s.name, daysCount: s.days.length }"
+          >×</button>
         </div>
-        <button v-if="store.state.trip.days.length < MAX_DAYS" class="m-day-pill" @click="store.addDay()">+</button>
       </div>
-      <div class="m-top-actions">
-        <button class="icon-circle" title="DeepSeek AI" @click="mobileAiOpen = true">✦</button>
-        <button class="icon-circle" title="导出海报" @click="$emit('open-poster')">🖼</button>
-        <button class="icon-circle" title="设置" @click="$emit('open-settings')">⚙</button>
+      <div class="m-top-right">
+        <button
+          v-if="store.state.trip.stops.length < MAX_STOPS"
+          type="button"
+          class="m-day-pill add-stop"
+          title="新增站点"
+          @click="$emit('open-city-switch', 'add')"
+        >+ 站</button>
+        <div class="m-top-actions">
+          <button class="icon-circle" title="DeepSeek AI" @click="mobileAiOpen = true">✦</button>
+          <button class="icon-circle" title="行程导入/导出" @click="$emit('open-markdown')">📄</button>
+          <button class="icon-circle" title="导出海报" @click="$emit('open-poster')">🖼</button>
+          <button class="icon-circle" title="设置" @click="$emit('open-settings')">⚙</button>
+        </div>
       </div>
     </header>
 
@@ -43,14 +67,27 @@
         <div class="sheet-grabber" />
         <div class="sheet-summary">
           <div class="summary-left">
-            <div class="m-title">{{ store.state.trip.title || `${store.state.trip.city}行程` }}</div>
-            <div class="m-sub mono">{{ store.checkedCount.value }}/{{ store.totalCount.value }} 打卡 · {{ store.activeDayDistanceKm.value }} km</div>
+            <div class="m-title">{{ store.activeTitle.value }}</div>
+            <div class="m-sub mono">
+              {{ store.checkedCount.value }}/{{ store.totalCount.value }} 打卡 ·
+              {{ store.activeDay.value?.routeDrawn ? `${store.activeDayDistanceKm.value} km` : '未绘线' }}
+            </div>
           </div>
           <div class="sheet-quick-btns" @click.stop @touchstart.stop>
             <button class="liquid-pill primary sm" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
-            <button class="liquid-pill sm" @click="$emit('open-markdown')">导入/导出</button>
+            <button class="liquid-pill sm" @click="$emit('open-city-switch', 'edit')">编辑</button>
           </div>
         </div>
+      </div>
+
+      <div v-show="currentSheetHeightPx > 120" class="m-subday-row" @touchstart.stop>
+        <div class="m-subday-bar">
+          <div v-for="d in store.activeStopDays.value" :key="d.id" class="m-day-pill-wrap" :class="{ active: d.id === store.activeDay.value?.id }">
+            <button class="m-day-pill" @click="store.setActiveDay(d.id)">D{{ d.dayIndex }} · {{ d.date.slice(5) }}</button>
+            <button v-if="store.activeStopDays.value.length > 1" type="button" class="m-day-del" :title="`删除 Day ${d.dayIndex}`" @click.stop="askDeleteDay(d)">×</button>
+          </div>
+        </div>
+        <button v-if="store.activeStopDays.value.length < MAX_DAYS" type="button" class="m-day-pill add-day" title="新增一天" @click="store.addDay()">+</button>
       </div>
 
       <div v-show="currentSheetHeightPx > 120" ref="listScrollRef" class="m-list" @touchstart="onListStart" @touchmove="onListMove" @touchend="onListEnd" @touchcancel="onListEnd">
@@ -100,6 +137,15 @@
     />
 
     <ConfirmModal
+      v-if="pendingDeleteStop"
+      :title="`确认移除站点「${pendingDeleteStop.name}」？`"
+      :message="`移除「${pendingDeleteStop.name}」将会删除该站点下全部 ${pendingDeleteStop.daysCount} 天日程与地点，且无法恢复。`"
+      confirm-text="确认移除站点"
+      @confirm="confirmDeleteStop"
+      @cancel="pendingDeleteStop = null"
+    />
+
+    <ConfirmModal
       v-if="pendingDeleteWp"
       title="确认删除地点？"
       :message="`将从当前日程中移除「${pendingDeleteWp.name}」，是否继续？`"
@@ -120,13 +166,15 @@ import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useTripViewActions } from '@/core/useTripViewActions'
 
 const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
+const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 defineProps<{ pickingLabel?: string | null }>()
 defineEmits<{
   (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
-  (e: 'open-city-switch'): void; (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
+  (e: 'open-city-switch', mode?: 'add' | 'edit'): void
+  (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
 }>()
 
 type Stage = 'collapsed' | 'half' | 'expanded'
@@ -134,6 +182,7 @@ const STAGES: Stage[] = ['collapsed', 'half', 'expanded']
 const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay, handleDropPin } = useTripViewActions()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null), listScrollRef = ref<HTMLElement | null>(null)
 const pendingDeleteWp = ref<{ id: string; name: string } | null>(null)
+const pendingDeleteStop = ref<{ id: string; name: string; daysCount: number } | null>(null)
 const haptic = (ms = 12) => { try { navigator?.vibrate?.(ms) } catch {} }
 
 const viewportH = ref(typeof window !== 'undefined' ? window.innerHeight : 800)
@@ -184,6 +233,12 @@ function confirmDeleteWp() {
   store.removeWaypoint(pendingDeleteWp.value.id)
   pendingDeleteWp.value = null
 }
+function confirmDeleteStop() {
+  if (!pendingDeleteStop.value) return
+  haptic(16)
+  store.removeStop(pendingDeleteStop.value.id)
+  pendingDeleteStop.value = null
+}
 
 const mobileAiOpen = ref(false), isAiDragging = ref(false), aiDragY = ref(0)
 let aiStartY = 0
@@ -199,20 +254,27 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 
 <style scoped>
 .mobile-shell{position:relative;width:100%;height:100%;overflow:hidden}
-.mobile-top-island{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:20;border-radius:999px;padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.m-day-scroll{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none}
-.m-day-scroll::-webkit-scrollbar{display:none}
+.mobile-top-island{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:20;border-radius:999px;padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;overflow:hidden}
+.m-day-scroll{flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x}
+.m-subday-row{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.m-subday-bar{flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x}
+.m-day-scroll::-webkit-scrollbar,.m-subday-bar::-webkit-scrollbar{display:none}
+.m-top-right{display:flex;align-items:center;gap:6px;flex-shrink:0;padding-left:6px;border-left:1px solid var(--divider)}
 .m-day-pill-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid transparent;flex-shrink:0}
 .m-day-pill-wrap.active{background:rgba(168,85,247,.24);border-color:rgba(192,132,252,.45)}
 .m-day-pill-wrap.active .m-day-pill{color:var(--text-primary)}
-.m-day-pill{padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.m-day-pill{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;flex-shrink:0}
 .m-day-pill.city{background:var(--badge-bg);border-color:var(--divider);color:var(--text-primary)}
+.m-day-pill.add-stop{padding:5px 9px;border:1px dashed rgba(192,132,252,.5);color:#D8B4FE;background:rgba(168,85,247,.1)}
+.m-day-pill.add-day{padding:5px 10px;border:1px dashed var(--divider);background:var(--badge-bg)}
+.m-scope-dot{font-size:9.5px;font-weight:800;padding:1px 4px;border-radius:4px;background:rgba(56,189,248,.22);color:#7DD3FC}
+.m-scope-dot.province{background:rgba(251,191,36,.22);color:#FDE68A}
 .m-day-del{width:18px;height:18px;margin-right:4px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .m-day-del:hover{background:rgba(244,63,94,.24);color:#FDA4AF}
 .m-empty{padding:18px 12px;border-radius:16px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);text-align:center}
-.m-top-actions{display:flex;gap:6px}
+.m-top-actions{display:flex;gap:5px;flex-shrink:0}
 .icon-circle{width:32px;height:32px;border-radius:999px;border:1px solid var(--divider);background:var(--badge-bg);color:var(--text-primary);font-size:14px;cursor:pointer}
-.bottom-sheet{position:absolute;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));z-index:22;border-radius:28px;padding:10px 14px 14px;display:flex;flex-direction:column;gap:10px;transition:height .32s cubic-bezier(.22,1,.36,1);overflow:hidden}
+.bottom-sheet{position:absolute;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));z-index:22;border-radius:28px;padding:10px 14px 14px;display:flex;flex-direction:column;gap:8px;transition:height .32s cubic-bezier(.22,1,.36,1);overflow:hidden}
 .bottom-sheet.dragging,.mobile-ai-sheet.dragging{transition:none!important}
 .sheet-handle-zone{cursor:grab;touch-action:none;flex-shrink:0}
 .sheet-grabber{width:40px;height:4px;border-radius:999px;background:var(--text-muted);margin:0 auto 10px}

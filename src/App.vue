@@ -9,7 +9,7 @@
       @open-icon-picker="id => (iconPickerTargetId = id)"
       @open-add-waypoint="openForm(null)"
       @open-edit-waypoint="openForm"
-      @open-city-switch="citySwitchOpen = true"
+      @open-city-switch="openCitySwitch"
       @pick-coord="onMapPicked"
       @cancel-pick="onCancelMapPick"
     />
@@ -18,9 +18,21 @@
     <IconGalleryView v-if="iconsOpen" @close="iconsOpen = false" />
     <MarkdownModal v-if="markdownOpen" @close="markdownOpen = false" />
     <PosterModal v-if="posterOpen" @close="posterOpen = false" />
-    <CitySwitchModal v-if="citySwitchOpen" @close="citySwitchOpen = false" />
+    <CitySwitchModal v-if="citySwitchOpen" :mode="citySwitchMode" @close="citySwitchOpen = false" />
     <WaypointFormModal v-if="waypointFormOpen" :waypoint="editingWaypoint" :draft-state="formDraftState" @pick-on-map="onStartMapPick" @close="closeWaypointForm" />
     <IconPickerModal v-if="iconPickerTargetId" :current-key="iconPickerCurrentKey" @select="onSelectIcon" @close="iconPickerTargetId = null" />
+
+    <div v-if="store.state.routeWarning" class="modal-backdrop" @click.self="store.dismissRouteWarning()">
+      <div class="modal-card liquid-glass-elevated route-warn-modal">
+        <div class="modal-head">
+          <h3>⚠️ {{ store.state.routeWarning.title }}</h3>
+        </div>
+        <p class="warn-msg">{{ store.state.routeWarning.message }}</p>
+        <div class="footer-row">
+          <button type="button" class="liquid-pill primary" @click="store.dismissRouteWarning()">我知道了</button>
+        </div>
+      </div>
+    </div>
 
     <transition name="toast">
       <div v-if="store.state.toast" class="toast-pill liquid-glass-elevated">{{ store.state.toast }}</div>
@@ -49,6 +61,7 @@ const store = useTripStore()
 const { isMobile } = useViewport(860)
 
 const settingsOpen = ref(false), markdownOpen = ref(false), posterOpen = ref(false), iconsOpen = ref(false), citySwitchOpen = ref(false), waypointFormOpen = ref(false)
+const citySwitchMode = ref<'add' | 'edit'>('add')
 const editingWaypointId = ref<string | null>(null)
 const formDraftState = ref<WaypointFormDraft | null>(null)
 const pickingContext = ref<{ waypointId: string | null; draft: WaypointFormDraft } | null>(null)
@@ -59,6 +72,10 @@ const pickingLabel = computed(() => (pickingContext.value ? pickingContext.value
 const editingWaypoint = computed(() => findWp(editingWaypointId.value))
 const iconPickerCurrentKey = computed(() => findWp(iconPickerTargetId.value)?.iconKey)
 
+function openCitySwitch(mode: 'add' | 'edit' = 'add') {
+  citySwitchMode.value = mode
+  citySwitchOpen.value = true
+}
 function openForm(id: string | null) { editingWaypointId.value = id; formDraftState.value = null; waypointFormOpen.value = true }
 function closeWaypointForm() { waypointFormOpen.value = false; editingWaypointId.value = null; formDraftState.value = null }
 function onStartMapPick(draft: WaypointFormDraft) { pickingContext.value = { waypointId: editingWaypointId.value, draft }; waypointFormOpen.value = false }
@@ -80,6 +97,8 @@ function onSelectIcon(key: GtaIconKey) {
 
 <style scoped>
 .app-root{position:relative;width:100%;height:100%;overflow:hidden}
+.route-warn-modal{max-width:440px}
+.warn-msg{margin:0;font-size:13.5px;line-height:1.6;color:var(--text-secondary)}
 .toast-pill{position:fixed;top:84px;left:50%;transform:translateX(-50%);z-index:120;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:600;color:var(--text-primary);pointer-events:none}
 .toast-enter-active,.toast-leave-active{transition:all .24s cubic-bezier(.22,1,.36,1)}
 .toast-enter-from,.toast-leave-to{opacity:0;transform:translate(-50%,-10px)}

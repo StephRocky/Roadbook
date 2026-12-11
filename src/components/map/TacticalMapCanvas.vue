@@ -73,7 +73,7 @@
 
     <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: effectiveMapMode === 'amap' && amapReady }" />
-      <span class="mono">{{ cityMap.cityName }} · {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 深色地图' : 'AMAP 浅色地图') : '离线模拟地图' }} · {{ zoomDisplayText }}</span>
+      <span class="mono">{{ cityMap.cityName }}<template v-if="props.mapScope === 'province'"> (省级)</template> · {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 深色地图' : 'AMAP 浅色地图') : '离线模拟地图' }} · {{ zoomDisplayText }}</span>
       <span v-if="props.mapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
@@ -119,17 +119,17 @@ import { GTA_ICONS } from '@/assets/gta-icons/icons'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { isAmapValidCoord, isLosSantosCity } from '@/core/amapGuard'
 import type { CityVectorMap } from '@/core/cityMapData'
-import { resolveCityCenter } from '@/core/cityPresets'
+import { getProvinceBounds, resolveRegionCenter, type RegionBounds } from '@/core/cityPresets'
 import { haversineKm } from '@/core/geo'
-import type { Waypoint } from '@/core/types'
+import type { MapScope, Waypoint } from '@/core/types'
 
 export interface SafeInsets { top?: number; right?: number; bottom?: number; left?: number }
 
 const props = withDefaults(defineProps<{
   waypoints: Waypoint[]; selectedWaypointId: string | null; theme: 'dark' | 'light'; mapMode: 'tactical' | 'amap'
-  amapKey: string; amapSecurityCode: string; replayTick: number; cityName?: string
+  amapKey: string; amapSecurityCode: string; replayTick: number; cityName?: string; mapScope?: MapScope; routeDrawn?: boolean
   cityCenter?: { lng: number; lat: number }; safeInsets?: SafeInsets; pickingLabel?: string | null
-}>(), { cityName: '洛圣都', pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
+}>(), { cityName: '洛圣都', mapScope: 'city', routeDrawn: false, pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
 
 const emit = defineEmits<{
   (e: 'select-waypoint', id: string | null): void; (e: 'toggle-checkin', id: string): void
@@ -148,7 +148,7 @@ const insets = computed(() => ({ top: props.safeInsets?.top ?? 80, right: props.
 const amapFailed = ref(false)
 const effectiveMapMode = computed<'tactical' | 'amap'>(() => (props.mapMode === 'amap' && !amapFailed.value && !isLosSantosCity(props.cityName || '', props.waypoints) ? 'amap' : 'tactical'))
 
-const cityMapBuilder = shallowRef<((c: string, w: Waypoint[], ctr?: { lng: number; lat: number }) => CityVectorMap) | null>(null)
+const cityMapBuilder = shallowRef<((c: string, w: Waypoint[], ctr?: { lng: number; lat: number }, scope?: MapScope) => CityVectorMap) | null>(null)
 let builderLoading = false
 async function ensureBuilder() {
   if (cityMapBuilder.value || builderLoading) return
@@ -157,12 +157,22 @@ async function ensureBuilder() {
 }
 
 const fallbackMap = computed<CityVectorMap>(() => {
-  const c = props.cityCenter || resolveCityCenter(props.cityName || '洛圣都')
+  const c = props.cityCenter || resolveRegionCenter(props.cityName || '洛圣都', props.mapScope)
+  if (props.mapScope === 'province') {
+    const pb = getProvinceBounds(props.cityName || '')
+    if (pb) {
+      const xs = props.waypoints.length ? [pb.minLng, pb.maxLng, ...props.waypoints.map(w => w.lng)] : [pb.minLng, pb.maxLng]
+      const ys = props.waypoints.length ? [pb.minLat, pb.maxLat, ...props.waypoints.map(w => w.lat)] : [pb.minLat, pb.maxLat]
+      const minLng = Math.min(...xs), maxLng = Math.max(...xs), minLat = Math.min(...ys), maxLat = Math.max(...ys)
+      return { cityName: props.cityName || '洛圣都', isCoastal: false, bounds: { minLng, maxLng, minLat, maxLat, centerLng: (minLng + maxLng) / 2, centerLat: (minLat + maxLat) / 2 }, polygons: [], roads: [], labels: [] }
+    }
+  }
+  const padX = props.mapScope === 'province' ? 2.4 : .08, padY = props.mapScope === 'province' ? 1.8 : .06
   const xs = props.waypoints.length ? props.waypoints.map(w => w.lng) : [c.lng], ys = props.waypoints.length ? props.waypoints.map(w => w.lat) : [c.lat]
-  const minLng = Math.min(...xs) - .08, maxLng = Math.max(...xs) + .08, minLat = Math.min(...ys) - .06, maxLat = Math.max(...ys) + .06
+  const minLng = Math.min(...xs) - padX, maxLng = Math.max(...xs) + padX, minLat = Math.min(...ys) - padY, maxLat = Math.max(...ys) + padY
   return { cityName: props.cityName || '洛圣都', isCoastal: false, bounds: { minLng, maxLng, minLat, maxLat, centerLng: (minLng + maxLng) / 2, centerLat: (minLat + maxLat) / 2 }, polygons: [], roads: [], labels: [] }
 })
-const cityMap = computed<CityVectorMap>(() => effectiveMapMode.value !== 'tactical' ? fallbackMap.value : cityMapBuilder.value ? cityMapBuilder.value(props.cityName || '洛圣都', props.waypoints, props.cityCenter) : (ensureBuilder(), fallbackMap.value))
+const cityMap = computed<CityVectorMap>(() => effectiveMapMode.value !== 'tactical' ? fallbackMap.value : cityMapBuilder.value ? cityMapBuilder.value(props.cityName || '洛圣都', props.waypoints, props.cityCenter, props.mapScope) : (ensureBuilder(), fallbackMap.value))
 
 // Non-reactive camera state for 120fps zero-VDOM gestures
 const cam = { s: 1, tx: 0, ty: 0, rot: 0 }
@@ -391,9 +401,9 @@ function drawFrame() {
     }
   }
 
-  // Draw fixed spline route (zero branching) colored per-segment by endpoint check-in state
+  // Draw fixed spline route only when routeDrawn is true (after clicking 优化路线)
   const drawCount = isReplaying.value ? Math.min(visibleCount.value, pts.length) : pts.length
-  if (drawCount > 1) {
+  if (props.routeDrawn && drawCount > 1) {
     ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'
     traceFixedSpline(ctx, pts, drawCount)
     ctx.strokeStyle = 'rgba(168,85,247,.22)'; ctx.lineWidth = 13; ctx.setLineDash([]); ctx.stroke()
@@ -443,8 +453,8 @@ function drawFrame() {
     if (el) el.setAttribute('transform', `translate(${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)})`)
   }
 
-  // Draw directional arrow anchored at start waypoint
-  if (pts.length > 1) {
+  // Draw directional arrow anchored at start waypoint only when routeDrawn is true
+  if (props.routeDrawn && pts.length > 1) {
     const cur = pts[0], nxt = pts[1]
     const dx = nxt.x - cur.x, dy = nxt.y - cur.y
     ctx.save(); ctx.translate(cur.x, cur.y); ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2)
@@ -458,7 +468,7 @@ function drawFrame() {
 }
 
 const scheduleDraw = () => { if (drawRafId === null) drawRafId = requestAnimationFrame(drawFrame) }
-watch([compiledMap, () => props.theme, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
+watch([compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
   const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = cam.s
@@ -491,29 +501,106 @@ function kickAmap(ms = 360) {
   const tick = () => { drawFrame(); if (amapLock || performance.now() < amapRafUntil) amapRafId = requestAnimationFrame(tick); else amapRafId = null }
   amapRafId = requestAnimationFrame(tick)
 }
+const minAmapZoom = computed(() => (props.mapScope === 'province' ? 4 : 10))
+let amapLimitSeq = 0
+let cachedDistrictBounds: { key: string; bounds: RegionBounds } | null = null
+
 function safeAmapCenter(): [number, number] {
   const validWp = props.waypoints.find(w => isAmapValidCoord(w.lng, w.lat))
   if (validWp) return [validWp.lng, validWp.lat]
-  const b = cityMap.value.bounds
+  const b = getBaseRegionBounds() || cityMap.value.bounds
   if (isAmapValidCoord(b.centerLng, b.centerLat)) return [b.centerLng, b.centerLat]
-  const fb = resolveCityCenter(props.cityName || '广州')
+  const fb = resolveRegionCenter(props.cityName || '广州', props.mapScope)
   return [fb.lng, fb.lat]
 }
-function applyAmapLimit() {
-  if (!amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
-  try {
-    amapInstance.clearLimitBounds?.()
-    const cb = cityMap.value.bounds
-    if (!isAmapValidCoord(cb.centerLng, cb.centerLat)) return
-    amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(cb.minLng - .25, cb.minLat - .22), new window.AMap.LngLat(cb.maxLng + .25, cb.maxLat + .22)))
-  } catch { /* ignore invalid bounds */ }
+
+function getBaseRegionBounds(): RegionBounds | null {
+  const key = `${props.mapScope}:${props.cityName || ''}`
+  if (cachedDistrictBounds?.key === key) return cachedDistrictBounds.bounds
+  if (props.mapScope === 'province') {
+    const pb = getProvinceBounds(props.cityName || '')
+    if (pb) return pb
+  }
+  const cb = cityMap.value.bounds
+  return isAmapValidCoord(cb.centerLng, cb.centerLat) ? cb : null
 }
+
+function expandBoundsWithWaypoints(b: RegionBounds, padLng: number, padLat: number) {
+  let minLng = b.minLng - padLng, maxLng = b.maxLng + padLng, minLat = b.minLat - padLat, maxLat = b.maxLat + padLat
+  for (const w of props.waypoints) {
+    if (!isAmapValidCoord(w.lng, w.lat)) continue
+    if (w.lng - 0.12 < minLng) minLng = w.lng - 0.12
+    if (w.lng + 0.12 > maxLng) maxLng = w.lng + 0.12
+    if (w.lat - 0.1 < minLat) minLat = w.lat - 0.1
+    if (w.lat + 0.1 > maxLat) maxLat = w.lat + 0.1
+  }
+  return {
+    minLng: Math.max(73.2, minLng),
+    maxLng: Math.min(135.4, maxLng),
+    minLat: Math.max(15.8, minLat),
+    maxLat: Math.min(53.8, maxLat)
+  }
+}
+
+function setAmapLimitBox(b: { minLng: number; maxLng: number; minLat: number; maxLat: number }) {
+  if (!amapInstance || !window.AMap) return
+  amapInstance.clearLimitBounds?.()
+  amapInstance.setLimitBounds?.(new window.AMap.Bounds(new window.AMap.LngLat(b.minLng, b.minLat), new window.AMap.LngLat(b.maxLng, b.maxLat)))
+}
+
+function applyAmapLimit(fitIfEmpty = false) {
+  if (!amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
+  const seq = ++amapLimitSeq
+  const regionName = props.cityName || ''
+  const scope = props.mapScope || 'city'
+  const key = `${scope}:${regionName}`
+  try {
+    const base = getBaseRegionBounds()
+    if (base) {
+      const hasExact = cachedDistrictBounds?.key === key
+      const padLng = hasExact ? 0 : (scope === 'province' ? 0.15 : 0.25)
+      const padLat = hasExact ? 0 : (scope === 'province' ? 0.15 : 0.22)
+      setAmapLimitBox(expandBoundsWithWaypoints(base, padLng, padLat))
+    }
+  } catch { /* ignore invalid bounds */ }
+
+  if (!regionName || !props.amapKey.trim() || cachedDistrictBounds?.key === key) return
+  import('@/core/services/amap')
+    .then(({ getAmapDistrictBounds }) => getAmapDistrictBounds(regionName, scope, props.amapKey, props.amapSecurityCode))
+    .then((exact) => {
+      if (!exact || seq !== amapLimitSeq || !amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
+      cachedDistrictBounds = { key, bounds: exact }
+      try {
+        setAmapLimitBox(expandBoundsWithWaypoints(exact, 0, 0))
+        if (fitIfEmpty && !props.waypoints.some(w => isAmapValidCoord(w.lng, w.lat))) {
+          amapInstance.setBounds(
+            new window.AMap.Bounds(new window.AMap.LngLat(exact.minLng, exact.minLat), new window.AMap.LngLat(exact.maxLng, exact.maxLat)),
+            true,
+            [Math.round(insets.value.top + 28), Math.round(insets.value.right + 32), Math.round(insets.value.bottom + 36), Math.round(insets.value.left + 32)]
+          )
+          kickAmap(160)
+        }
+      } catch { /* ignore */ }
+    })
+    .catch(() => { /* static fallback bounds already active */ })
+}
+
 function fitRouteBounds(animate = true) {
   if (effectiveMapMode.value === 'amap' && amapInstance && window.AMap) {
     try {
       const l = props.waypoints.filter(w => isAmapValidCoord(w.lng, w.lat))
-      if (!l.length) amapInstance.setZoomAndCenter(12, safeAmapCenter(), !animate)
-      else if (l.length === 1) amapInstance.setZoomAndCenter(14, [l[0].lng, l[0].lat], !animate)
+      if (!l.length) {
+        const rb = props.mapScope === 'province' ? getBaseRegionBounds() : null
+        if (rb) {
+          amapInstance.setBounds(
+            new window.AMap.Bounds(new window.AMap.LngLat(rb.minLng, rb.minLat), new window.AMap.LngLat(rb.maxLng, rb.maxLat)),
+            !animate,
+            [Math.round(insets.value.top + 28), Math.round(insets.value.right + 32), Math.round(insets.value.bottom + 36), Math.round(insets.value.left + 32)]
+          )
+        } else {
+          amapInstance.setZoomAndCenter(props.mapScope === 'province' ? 6 : 12, safeAmapCenter(), !animate)
+        }
+      } else if (l.length === 1) amapInstance.setZoomAndCenter(props.mapScope === 'province' ? 9 : 14, [l[0].lng, l[0].lat], !animate)
       else {
         const xs = l.map(w => w.lng), ys = l.map(w => w.lat)
         amapInstance.setBounds(new window.AMap.Bounds(new window.AMap.LngLat(Math.min(...xs), Math.min(...ys)), new window.AMap.LngLat(Math.max(...xs), Math.max(...ys))), !animate, [Math.round(insets.value.top + 36), Math.round(insets.value.right + 44), Math.round(insets.value.bottom + 52), Math.round(insets.value.left + 44)])
@@ -526,7 +613,7 @@ function fitRouteBounds(animate = true) {
   centerTacticalAt(atOv ? Math.max(.85, fit * 1.8) : fit)
 }
 const zoomIn = () => effectiveMapMode.value === 'amap' && amapInstance ? (amapInstance.setZoom(Math.min(18, amapInstance.getZoom() + 1.15), false), kickAmap(480)) : zoomAt(geoBounds.value.ox, geoBounds.value.oy, 1.35)
-const zoomOut = () => effectiveMapMode.value === 'amap' && amapInstance ? (amapInstance.setZoom(Math.max(10, amapInstance.getZoom() - 1.15), false), kickAmap(480)) : zoomAt(geoBounds.value.ox, geoBounds.value.oy, 1 / 1.35)
+const zoomOut = () => effectiveMapMode.value === 'amap' && amapInstance ? (amapInstance.setZoom(Math.max(minAmapZoom.value, amapInstance.getZoom() - 1.15), false), kickAmap(480)) : zoomAt(geoBounds.value.ox, geoBounds.value.oy, 1 / 1.35)
 const resetRotation = () => { haptic(10); if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setRotation?.(0, false); kickAmap(420) } else { cam.rot = 0; scheduleDraw() } }
 function focusWaypoint(id: string) {
   const wp = props.waypoints.find(w => w.id === id); if (!wp) return
@@ -557,14 +644,14 @@ async function initAmap() {
     const center = safeAmapCenter()
     const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal', features = props.theme === 'dark' ? ['bg', 'road', 'building'] : ['bg', 'road', 'building', 'point']
     if (!amapInstance) {
-      amapInstance = new AMap.Map(amapContainer.value, { zoom: 12.5, zooms: [10, 18], center, mapStyle: style, features, showLabel: true, buildingAnimation: false, viewMode: '2D', rotateEnable: true, touchZoom: true, touchZoomCenter: 0, dragEnable: true, doubleClickZoom: true, animateEnable: true })
+      amapInstance = new AMap.Map(amapContainer.value, { zoom: props.mapScope === 'province' ? 6 : 12.5, zooms: [4, 18], center, mapStyle: style, features, showLabel: true, buildingAnimation: false, viewMode: '2D', rotateEnable: true, touchZoom: true, touchZoomCenter: 0, dragEnable: true, doubleClickZoom: true, animateEnable: true })
       const onS = () => { amapLock = true; kickAmap(500) }, onM = () => { scheduleDraw(); kickAmap(220) }, onE = () => { amapLock = false; kickAmap(180) }
       ;['movestart', 'zoomstart'].forEach(e => amapInstance.on(e, onS))
       ;['mapmove', 'zoomchange', 'dragging', 'rotatechange', 'resize'].forEach(e => amapInstance.on(e, onM))
       ;['moveend', 'zoomend', 'dragend'].forEach(e => amapInstance.on(e, onE))
-      amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(); fitRouteBounds(false) })
+      amapInstance.on('complete', () => { amapReady.value = true; applyAmapLimit(true); fitRouteBounds(false) })
       amapReady.value = true
-    } else { amapInstance.setMapStyle(style); amapInstance.setFeatures?.(features); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(); fitRouteBounds(false) }
+    } else { amapInstance.setMapStyle(style); amapInstance.setFeatures?.(features); amapInstance.resize?.(); amapReady.value = true; applyAmapLimit(true); fitRouteBounds(false) }
   } catch (err: any) {
     amapReady.value = false
     amapFailed.value = true
@@ -575,7 +662,7 @@ async function initAmap() {
 
 watch(() => [props.mapMode, props.amapKey, props.amapSecurityCode, props.cityName], () => { amapFailed.value = false; amapError.value = '' })
 watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode], () => { effectiveMapMode.value === 'amap' ? initAmap() : centerTacticalAt(geoBounds.value.fitScale) }, { flush: 'post' })
-watch(() => [props.cityName, props.cityCenter?.lng, props.cityCenter?.lat], () => { effectiveMapMode.value === 'amap' && amapReady.value ? (applyAmapLimit(), fitRouteBounds(true)) : effectiveMapMode.value === 'tactical' && centerTacticalAt(geoBounds.value.fitScale) })
+watch(() => [props.cityName, props.mapScope, props.cityCenter?.lng, props.cityCenter?.lat], () => { effectiveMapMode.value === 'amap' && amapReady.value ? (applyAmapLimit(true), fitRouteBounds(true)) : effectiveMapMode.value === 'tactical' && centerTacticalAt(geoBounds.value.fitScale) })
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
   const chg = !p || n.split('|')[0] !== p.split('|')[0]
   if (effectiveMapMode.value === 'amap' && amapReady.value) { applyAmapLimit(); scheduleDraw(); if (chg || props.waypoints.length === 1) fitRouteBounds(true) }
@@ -683,7 +770,7 @@ function onTouchMove(e: TouchEvent) {
       if (!ofZoom && Math.abs(dy) > 8) { ofZoom = true; if (effectiveMapMode.value === 'amap' && amapInstance) amapInstance.setStatus({ dragEnable: false }) }
       if (ofZoom) {
         e.preventDefault(); e.stopPropagation(); oneFingerZoomHud.value = { x: ofAnc.x, y: Math.max(48, ofAnc.y - 44) }
-        if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setZoom(Math.max(10, Math.min(18, ofZ + dy * .016)), true); scheduleDraw() }
+        if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setZoom(Math.max(minAmapZoom.value, Math.min(18, ofZ + dy * .016)), true); scheduleDraw() }
         else zoomAt(ofAnc.x, ofAnc.y, clampScale(ofS * Math.pow(1.0075, dy)) / cam.s)
       }
       return

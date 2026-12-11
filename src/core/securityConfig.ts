@@ -25,7 +25,9 @@ export const SECURITY_CONFIG = {
   limits: {
     /** 每日最多添加的行程地点数 */
     maxWaypointsPerDay: 10,
-    /** 单次行程最多包含的天数 */
+    /** 单次行程最多包含的城市/区域站点数 */
+    maxStopsPerTrip: 12,
+    /** 单次行程/单站最多包含的天数 */
     maxDaysPerTrip: 15,
     /** 每次新建城市空白行程时允许的初始天数范围 */
     minInitialDays: 1,
@@ -36,6 +38,8 @@ export const SECURITY_CONFIG = {
     maxAiHistoryWindow: 8,
     /** 单次 AI 对话最多允许的工具调用轮数 */
     maxAiToolRounds: 4,
+    /** 单轮 AI 响应最多执行的工具调用数 */
+    maxAiToolCallsPerRound: 6,
     /** AI 接口请求超时时间（毫秒） */
     aiRequestTimeoutMs: 30_000,
     /** 高德 POI / 城市搜索单次最大返回条数 */
@@ -63,7 +67,7 @@ export const SECURITY_CONFIG = {
   /** 3. 全部用户输入字段长度与格式规则 */
   fields: {
     tripTitle: {
-      label: '行程标题',
+      label: '站点标题',
       maxLength: 10,
       allowNewline: false
     },
@@ -73,12 +77,12 @@ export const SECURITY_CONFIG = {
       allowNewline: false
     },
     cityName: {
-      label: '城市名称',
+      label: '城市/地区名称',
       maxLength: 20,
       minLength: 1,
       allowNewline: false,
       allowedPattern: /^[\u4e00-\u9fa5A-Za-z0-9·\-\s]+$/,
-      patternMessage: '城市名称仅支持中英文、数字及常见分隔符'
+      patternMessage: '地区名称仅支持中英文、数字及常见分隔符'
     },
     waypointName: {
       label: '地点名称',
@@ -149,20 +153,21 @@ export const SECURITY_CONFIG = {
 
   /** 4. 防注入与内容安全策略 */
   injection: {
-    /** 明确禁止的高危注入特征（XSS / 协议注入 / HTML 事件处理器 / 脚本标签） */
+    /** 明确禁止的高危注入特征（XSS / 协议注入 / HTML 事件处理器 / 脚本与危险标签） */
     dangerousPatterns: [
-      /<\s*\/?\s*(?:script|iframe|object|embed|svg|style|link|meta|base|form)\b/i,
+      /<\s*\/?\s*(?:script|iframe|object|embed|svg|style|link|meta|base|form|img|audio|video|source|math|template|body|html|head|input|button|textarea|select)\b/i,
       /\bon[a-z]{2,20}\s*=/i,
+      /\bsrcdoc\s*=/i,
       /\b(?:javascript|vbscript)\s*:/i,
-      /\bdata\s*:\s*text\/html/i,
+      /\bdata\s*:\s*(?:text\/html|image\/svg\+xml|application\/xhtml\+xml)/i,
       /\bexpression\s*\(/i
     ] as readonly RegExp[],
 
-    /** 自动净化时剔除的 HTML 标签正则 */
-    htmlTagPattern: /<[^>]*>/g,
+    /** 自动净化时剔除的 HTML 标签与注释正则（不误伤数学小于/大于号） */
+    htmlTagPattern: /<\/?[a-zA-Z!][^>]*>/g,
 
-    /** 不可见控制字符与双向文字欺骗字符（Bidi Override） */
-    controlCharsPattern: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g,
+    /** 不可见控制字符、BOM 与双向文字欺骗字符（Bidi Override，保留 emoji 所需 ZWJ） */
+    controlCharsPattern: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069\uFEFF]/g,
 
     /** 防止 JSON 反序列化原型链污染的危险键名 */
     forbiddenObjectKeys: ['__proto__', 'constructor', 'prototype'] as readonly string[],
@@ -172,16 +177,23 @@ export const SECURITY_CONFIG = {
     maxFilenameLength: 50
   },
 
-  /** 5. 外部接口 URL 安全白名单（防止 SSRF / 非法协议注入） */
+  /** 5. 外部接口 URL 安全白名单（防止 SSRF / 内网探测 / 非法协议注入） */
   network: {
     /** 默认仅允许 https；本地开发允许 localhost / 127.0.0.1 的 http */
     allowedProtocols: ['https:'] as readonly string[],
     allowLocalhostHttp: true,
-    /** 禁止访问云元数据及危险内网地址 */
+    /** 禁止访问云元数据、私有内网网段及危险地址 */
     blockedHostPatterns: [
       /^169\.254\.\d+\.\d+$/,
+      /^10\.\d+\.\d+\.\d+$/,
+      /^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/,
+      /^192\.168\.\d+\.\d+$/,
+      /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|1[2][0-7])\.\d+\.\d+$/,
       /^0\.0\.0\.0$/,
-      /^\[::\]$/
+      /^\[::\]$/,
+      /^\[(?:fe80|fc[0-9a-f]{2}|fd[0-9a-f]{2}):/i,
+      /^metadata\.google\.internal$/i,
+      /^metadata\.goog$/i
     ] as readonly RegExp[]
   },
 
@@ -203,6 +215,7 @@ export const SECURITY_CONFIG = {
     timeSlots: ['morning', 'noon', 'afternoon', 'evening', 'night'] as readonly string[],
     mapThemes: ['dark', 'light'] as readonly string[],
     mapModes: ['tactical', 'amap'] as readonly string[],
+    mapScopes: ['city', 'province'] as readonly string[],
     keyStorageModes: ['local', 'session'] as readonly string[]
   }
 } as const

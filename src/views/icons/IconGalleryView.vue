@@ -71,6 +71,7 @@
 import { computed, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { buildStandaloneSvgString, GTA_ICON_LIST, ICON_CATEGORIES } from '@/assets/gta-icons/icons'
+import { sanitizeField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, IconCategory } from '@/core/types'
@@ -100,7 +101,7 @@ function fuzzyScore(text: string, q: string): number {
 
 const filteredIcons = computed(() => {
   const base = activeCat.value === 'all' ? GTA_ICON_LIST : GTA_ICON_LIST.filter(i => i.category === activeCat.value)
-  const q = query.value.trim().toLowerCase().replace(/\s+/g, '')
+  const q = sanitizeField(query.value, 'iconSearchQuery').toLowerCase().replace(/\s+/g, '')
   if (!q) return base
   return base
     .map(spec => {

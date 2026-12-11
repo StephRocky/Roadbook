@@ -11,7 +11,7 @@
     <transition :name="placement === 'up' ? 'qa-pop-up' : 'qa-pop-down'">
       <div v-if="panelOpen" class="qa-panel" :class="{ 'liquid-glass-elevated': placement === 'up' }" @touchstart.stop>
         <div class="qa-head">
-          <span>{{ candidates.length ? `匹配到 ${candidates.length} 个高德候选地点（点击添加）` : `未检索到「${searchedKeyword}」的高德地点` }}</span>
+          <span>{{ candidates.length ? `在「${regionScopeLabel}」匹配到 ${candidates.length} 个候选地点（点击添加）` : `在「${regionScopeLabel}」未检索到「${searchedKeyword}」` }}</span>
           <button type="button" class="qa-close" title="关闭" @click="panelOpen = false">×</button>
         </div>
         <div v-if="candidates.length" class="qa-list">
@@ -36,7 +36,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import { isLosSantosCity } from '@/core/amapGuard'
-import { validateField } from '@/core/inputGuard'
+import { sanitizeField, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { PoiResult } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
@@ -52,7 +52,8 @@ const rootRef = ref<HTMLElement | null>(null)
 const keyword = ref(''), searchedKeyword = ref(''), candidates = ref<PoiResult[]>([])
 const panelOpen = ref(false), loading = ref(false), adding = ref(false)
 
-const canSearchPoi = computed(() => !!store.state.settings.amapKey.trim() && !isLosSantosCity(store.state.trip.city, store.activeDay.value?.waypoints || []))
+const canSearchPoi = computed(() => !!store.state.settings.amapKey.trim() && !isLosSantosCity(store.activeCity.value, store.activeDay.value?.waypoints || []))
+const regionScopeLabel = computed(() => `${store.activeCity.value} · ${store.activeScope.value === 'province' ? '省级大区' : '地级市'}`)
 const onInput = () => { if (!keyword.value.trim()) { candidates.value = []; panelOpen.value = false } }
 
 async function handleSearch() {
@@ -65,7 +66,7 @@ async function handleSearch() {
   loading.value = true; searchedKeyword.value = q
   try {
     const { searchAmapPoiCandidates } = await import('@/core/services/amap')
-    candidates.value = await searchAmapPoiCandidates(q, store.state.trip.city, store.state.settings.amapKey, store.state.settings.amapSecurityCode, 5)
+    candidates.value = await searchAmapPoiCandidates(q, store.activeCity.value, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value)
     panelOpen.value = true
   } catch (err: any) {
     store.showToast(err?.message || '高德地点检索失败'); candidates.value = []; panelOpen.value = true
@@ -73,10 +74,12 @@ async function handleSearch() {
 }
 
 async function addPlace(name: string, lng: number, lat: number, address: string | undefined, note: string, autoGeocode: boolean) {
-  if (!name || adding.value) return
+  const cleanName = sanitizeField(name, 'waypointName')
+  const cleanAddr = address ? sanitizeField(address, 'waypointAddress') : undefined
+  if (!cleanName || adding.value) return
   adding.value = true
   try {
-    const ok = await store.addWaypoint({ name, iconKey: inferGtaIcon(name), lng, lat, address, note, timeConstraint: { type: 'none' }, checkedIn: false }, autoGeocode)
+    const ok = await store.addWaypoint({ name: cleanName, iconKey: inferGtaIcon(cleanName), lng, lat, address: cleanAddr, note, timeConstraint: { type: 'none' }, checkedIn: false }, autoGeocode)
     if (ok) { keyword.value = ''; candidates.value = []; panelOpen.value = false; emit('added', store.state.selectedWaypointId || undefined) }
   } finally { adding.value = false }
 }

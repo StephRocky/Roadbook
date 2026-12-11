@@ -204,5 +204,28 @@ function buildProcedural(cityName: string, wps: Waypoint[], center?: { lng: numb
   return markRaw({ cityName: cityName || '洛圣都', isCoastal, bounds, polygons, roads, labels })
 }
 
-export const buildCityVectorMap = (cityName: string, waypoints: Waypoint[], center?: { lng: number; lat: number }) =>
-  isLosSantosCity(cityName, waypoints) ? buildLosSantos() : buildProcedural(cityName, waypoints, center)
+function buildProvincial(regionName: string, wps: Waypoint[], center?: { lng: number; lat: number }): CityVectorMap {
+  const fb = center || resolveCityCenter(regionName)
+  const xs = wps.length ? wps.map(w => w.lng) : [fb.lng], ys = wps.length ? wps.map(w => w.lat) : [fb.lat]
+  const minW = Math.min(...xs), maxW = Math.max(...xs), minH = Math.min(...ys), maxH = Math.max(...ys)
+  const cx = (minW + maxW) / 2, cy = (minH + maxH) / 2
+  const spanX = Math.max(maxW - minW, 1.6), spanY = Math.max(maxH - minH, 1.2)
+  const padX = Math.max(spanX * .45, .8), padY = Math.max(spanY * .45, .6)
+  const bounds: CityBounds = { minLng: r5(minW - padX), maxLng: r5(maxW + padX), minLat: r5(minH - padY), maxLat: r5(maxH + padY), centerLng: r5(cx), centerLat: r5(cy) }
+  const labels: CityLabel[] = [
+    { id: 'pl_region', lng: r5(cx), lat: r5(cy), text: `${regionName || '省级'} · 自驾视图`, kind: 'district', lod: 0 }
+  ]
+  return markRaw({ cityName: regionName || '省级区域', isCoastal: false, bounds, polygons: [], roads: [], labels })
+}
+
+export const buildCityVectorMap = (
+  cityName: string,
+  waypoints: Waypoint[],
+  center?: { lng: number; lat: number },
+  scope: 'city' | 'province' = 'city'
+) =>
+  scope === 'province'
+    ? buildProvincial(cityName, waypoints, center)
+    : isLosSantosCity(cityName, waypoints)
+      ? buildLosSantos()
+      : buildProcedural(cityName, waypoints, center)

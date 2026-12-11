@@ -4,7 +4,7 @@
       <div class="modal-head">
         <div>
           <h3>{{ isEdit ? '编辑地点信息' : '新增行程地点' }}</h3>
-          <p class="sub">当前城市：{{ store.state.trip.city }} · 位置不准时可从高德候选列表选点</p>
+          <p class="sub">当前站点：{{ store.activeCity.value }}（{{ store.activeScope.value === 'province' ? '省级大区' : '地级市' }}）· 候选列表已按当前范围筛选</p>
         </div>
       </div>
 
@@ -169,7 +169,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import { isLosSantosCity } from '@/core/amapGuard'
-import { countChars, validateField } from '@/core/inputGuard'
+import { countChars, sanitizeField, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { PoiResult } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
@@ -188,7 +188,7 @@ const NAME_MAX = SECURITY_CONFIG.fields.waypointName.maxLength
 const NOTE_MAX = SECURITY_CONFIG.fields.waypointNote.maxLength
 const isEdit = computed(() => !!props.waypoint)
 const hasAmapKey = computed(() => !!store.state.settings.amapKey.trim())
-const isLosSantos = computed(() => isLosSantosCity(store.state.trip.city, store.activeDay.value?.waypoints || []))
+const isLosSantos = computed(() => isLosSantosCity(store.activeCity.value, store.activeDay.value?.waypoints || []))
 const TIME_OPTS = [['none', '不限'], ['hard', '固定点'], ['soft', '时段']] as const
 const ANCHOR_OPTS = [['none', '途径点'], ['start', '起点'], ['end', '终点']] as const
 const SLOT_LABELS: Record<TimeSlot, string> = { morning: '上午', noon: '中午', afternoon: '下午', evening: '傍晚', night: '夜景' }
@@ -261,8 +261,8 @@ function pickSlot(slot: TimeSlot) {
 const onNameInput = () => { if (!wp && name.value.trim()) iconKey.value = inferGtaIcon(name.value, note.value) }
 function applyCandidate(c: PoiResult) {
   lngText.value = String(c.lng); latText.value = String(c.lat)
-  if (c.address) address.value = c.address
-  if (syncCandidateName.value && c.name) name.value = c.name
+  if (c.address) address.value = sanitizeField(c.address, 'waypointAddress')
+  if (syncCandidateName.value && c.name) name.value = sanitizeField(c.name, 'waypointName')
   store.showToast(`已选用「${c.name}」坐标`)
 }
 
@@ -273,10 +273,10 @@ async function lookupCoord() {
   geoLoading.value = true
   try {
     const { searchAmapPoiCandidates } = await import('@/core/services/amap')
-    const list = await searchAmapPoiCandidates(check.value, store.state.trip.city, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxPoiCandidates)
+    const list = await searchAmapPoiCandidates(check.value, store.activeCity.value, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value)
     candidates.value = list
     if (list.length === 1) applyCandidate(list[0])
-    else store.showToast(list.length > 1 ? `找到 ${list.length} 个候选地点，请点选最匹配的一项` : '未检索到匹配的高德地点，请调整关键词重试')
+    else store.showToast(list.length > 1 ? `在「${store.activeCity.value}」范围内找到 ${list.length} 个候选地点，请点选最匹配的一项` : `在「${store.activeCity.value}」范围内未检索到匹配地点，请调整关键词重试`)
   } finally { geoLoading.value = false }
 }
 
@@ -286,6 +286,8 @@ async function handleSubmit() {
   if (!nameCheck.ok) { store.showToast(nameCheck.error); return }
   const noteCheck = validateField(note.value, 'waypointNote', { required: false })
   if (!noteCheck.ok) { store.showToast(noteCheck.error); return }
+  const addrCheck = validateField(address.value, 'waypointAddress', { required: false })
+  if (!addrCheck.ok) { store.showToast(addrCheck.error); return }
   const cleanName = nameCheck.value
   submitting.value = true
   try {
@@ -295,7 +297,7 @@ async function handleSubmit() {
     const lng = lngText.value.trim() ? Number(lngText.value.trim()) : Number.NaN
     const lat = latText.value.trim() ? Number(latText.value.trim()) : Number.NaN
     const hasCoords = Number.isFinite(lng) && Number.isFinite(lat)
-    const base = { name: cleanName, iconKey: iconKey.value, timeConstraint: tc, isStart: anchor.value === 'start', isEnd: anchor.value === 'end', address: address.value.trim(), note: noteCheck.value }
+    const base = { name: cleanName, iconKey: iconKey.value, timeConstraint: tc, isStart: anchor.value === 'start', isEnd: anchor.value === 'end', address: addrCheck.value, note: noteCheck.value }
     const ok = wp
       ? store.updateWaypoint(wp.id, { ...base, lng: hasCoords ? lng : wp.lng, lat: hasCoords ? lat : wp.lat })
       : await store.addWaypoint({ ...base, lng: hasCoords ? lng : Number.NaN, lat: hasCoords ? lat : Number.NaN, checkedIn: false }, !hasCoords)

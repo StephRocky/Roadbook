@@ -559,8 +559,141 @@ export function searchCityPresets(query: string, limit = 8): CityPreset[] {
   return scored.slice(0, Math.max(1, limit)).map((s) => s.item)
 }
 
+export interface ProvincePreset {
+  name: string
+  fullName: string
+  lng: number
+  lat: number
+}
+
+const RAW_PROVINCES: readonly (readonly [name: string, fullName: string, lng: number, lat: number])[] = [
+  ['北京', '北京市', 116.4074, 39.9042],
+  ['天津', '天津市', 117.201, 39.0842],
+  ['河北', '河北省', 114.5149, 38.0423],
+  ['山西', '山西省', 112.5489, 37.8706],
+  ['内蒙古', '内蒙古自治区', 111.7492, 40.8426],
+  ['辽宁', '辽宁省', 123.4315, 41.8057],
+  ['吉林', '吉林省', 125.3235, 43.8171],
+  ['黑龙江', '黑龙江省', 126.535, 45.8038],
+  ['上海', '上海市', 121.4737, 31.2304],
+  ['江苏', '江苏省', 118.7969, 32.0603],
+  ['浙江', '浙江省', 120.1551, 30.2741],
+  ['安徽', '安徽省', 117.2272, 31.8206],
+  ['福建', '福建省', 119.2965, 26.0745],
+  ['江西', '江西省', 115.8582, 28.6829],
+  ['山东', '山东省', 117.12, 36.6512],
+  ['河南', '河南省', 113.6254, 34.7466],
+  ['湖北', '湖北省', 114.3054, 30.5931],
+  ['湖南', '湖南省', 112.9388, 28.2282],
+  ['广东', '广东省', 113.2644, 23.1291],
+  ['广西', '广西壮族自治区', 108.3665, 22.817],
+  ['海南', '海南省', 110.1983, 20.044],
+  ['重庆', '重庆市', 106.5516, 29.563],
+  ['四川', '四川省', 104.0668, 30.5728],
+  ['贵州', '贵州省', 106.6302, 26.6477],
+  ['云南', '云南省', 102.8329, 24.8801],
+  ['西藏', '西藏自治区', 91.172, 29.6525],
+  ['陕西', '陕西省', 108.9398, 34.3416],
+  ['甘肃', '甘肃省', 103.8343, 36.0611],
+  ['青海', '青海省', 101.7782, 36.6171],
+  ['宁夏', '宁夏回族自治区', 106.2309, 38.4872],
+  ['新疆', '新疆维吾尔自治区', 87.6168, 43.8256],
+  ['香港', '香港特别行政区', 114.1694, 22.3193],
+  ['澳门', '澳门特别行政区', 113.5439, 22.1987],
+  ['台湾', '台湾省', 121.5654, 25.033]
+]
+
+export const PROVINCE_PRESETS: ProvincePreset[] = RAW_PROVINCES.map(([name, fullName, lng, lat]) => ({
+  name,
+  fullName,
+  lng,
+  lat
+}))
+
+const PROV_SUFFIX_RE = /(?:维吾尔自治区|回族自治区|壮族自治区|特别行政区|自治区|省|市)$/
+
+export function findProvincePreset(regionName: string): ProvincePreset | undefined {
+  const raw = (regionName || '').trim()
+  if (!raw) return undefined
+  const clean = raw.replace(PROV_SUFFIX_RE, '') || raw
+  return (
+    PROVINCE_PRESETS.find((p) => p.name === raw || p.name === clean || p.fullName === raw) ||
+    PROVINCE_PRESETS.find((p) => clean.length >= 2 && (p.name.startsWith(clean) || p.fullName.startsWith(raw))) ||
+    PROVINCE_PRESETS.find((p) => clean.includes(p.name) || raw.includes(p.fullName))
+  )
+}
+
+export function searchProvincePresets(query: string, limit = 8): ProvincePreset[] {
+  const raw = (query || '').trim()
+  if (!raw) return PROVINCE_PRESETS.slice(0, limit)
+  const clean = raw.replace(PROV_SUFFIX_RE, '') || raw
+  const scored: { item: ProvincePreset; score: number }[] = []
+  for (const p of PROVINCE_PRESETS) {
+    let score = -1
+    if (p.name === raw || p.name === clean || p.fullName === raw) score = 4
+    else if (p.name.startsWith(clean) || p.fullName.startsWith(raw)) score = 3
+    else if (p.name.includes(clean) || p.fullName.includes(raw) || (clean.length >= 2 && clean.includes(p.name))) score = 2
+    if (score > 0) scored.push({ item: p, score })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, Math.max(1, limit)).map((s) => s.item)
+}
+
+export interface RegionBounds {
+  minLng: number
+  maxLng: number
+  minLat: number
+  maxLat: number
+  centerLng: number
+  centerLat: number
+}
+
+export function getProvinceCities(regionName: string): CityPreset[] {
+  const prov = findProvincePreset(regionName)
+  if (!prov) return []
+  return CITY_PRESETS.filter((c) => c.province === prov.fullName)
+}
+
+export function getProvinceBounds(regionName: string): RegionBounds | null {
+  const prov = findProvincePreset(regionName)
+  if (!prov) return null
+  const cities = CITY_PRESETS.filter((c) => c.province === prov.fullName)
+  const xs = cities.length ? cities.map((c) => c.lng) : [prov.lng]
+  const ys = cities.length ? cities.map((c) => c.lat) : [prov.lat]
+  const rawMinLng = Math.min(...xs)
+  const rawMaxLng = Math.max(...xs)
+  const rawMinLat = Math.min(...ys)
+  const rawMaxLat = Math.max(...ys)
+  const spanLng = rawMaxLng - rawMinLng
+  const spanLat = rawMaxLat - rawMinLat
+  const padLng = cities.length <= 1 ? 0.9 : Math.max(1.3, spanLng * 0.2)
+  const padLat = cities.length <= 1 ? 0.7 : Math.max(1.1, spanLat * 0.22)
+  const minLng = Math.max(73.4, +(rawMinLng - padLng).toFixed(4))
+  const maxLng = Math.min(135.2, +(rawMaxLng + padLng).toFixed(4))
+  const minLat = Math.max(16.0, +(rawMinLat - padLat).toFixed(4))
+  const maxLat = Math.min(53.6, +(rawMaxLat + padLat).toFixed(4))
+  return {
+    minLng,
+    maxLng,
+    minLat,
+    maxLat,
+    centerLng: +((minLng + maxLng) / 2).toFixed(4),
+    centerLat: +((minLat + maxLat) / 2).toFixed(4)
+  }
+}
+
 export function resolveCityCenter(cityName: string): { lng: number; lat: number } {
   const hit = findCityPreset(cityName)
   if (hit) return { lng: hit.lng, lat: hit.lat }
+  const prov = findProvincePreset(cityName)
+  if (prov) return { lng: prov.lng, lat: prov.lat }
   return { lng: 116.4074, lat: 39.9042 }
+}
+
+export function resolveRegionCenter(regionName: string, scope: 'city' | 'province' = 'city'): { lng: number; lat: number } {
+  if (scope === 'province') {
+    const prov = findProvincePreset(regionName)
+    if (prov) return { lng: prov.lng, lat: prov.lat }
+  }
+  return resolveCityCenter(regionName)
 }

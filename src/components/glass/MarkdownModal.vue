@@ -37,7 +37,7 @@
     <ConfirmModal
       v-if="confirmBlankOpen"
       title="确认重置为空白模板？"
-      :message="`将清空当前「${store.state.trip.city}」的现有地点与路线，并重置为 1 天空白行程模板。`"
+      :message="`将清空当前行程的全部站点与路线，并重置为「${store.activeCity.value}」1 天空白行程模板。`"
       confirm-text="确认重置"
       @confirm="executeBlankReset"
       @cancel="confirmBlankOpen = false"
@@ -72,7 +72,7 @@ function saveFile(content: string, filename: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
   const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
 }
-const downloadMd = () => saveFile(displayMd.value, `${sanitizeFilename(store.state.trip.title || 'roadbook-trip')}.md`)
+const downloadMd = () => saveFile(displayMd.value, `${sanitizeFilename(store.activeTitle.value || 'roadbook-trip')}.md`)
 
 async function copySkill() {
   const { getAgentSkillMarkdown } = await import('@/core/agentSkillTemplate')
@@ -137,12 +137,13 @@ function onUpload(e: Event) {
 }
 
 function requestBlankReset() {
-  if (store.state.trip.days.some(d => d.waypoints.length > 0) || store.state.trip.days.length > 1) confirmBlankOpen.value = true
+  const hasData = store.state.trip.stops.length > 1 || store.state.trip.stops.some(s => s.days.length > 1 || s.days.some(d => d.waypoints.length > 0))
+  if (hasData) confirmBlankOpen.value = true
   else executeBlankReset()
 }
 async function executeBlankReset() {
   confirmBlankOpen.value = false; importError.value = ''; pastedMd.value = null
-  await store.createBlankCityTrip(store.state.trip.city, 1)
+  await store.createBlankCityTrip(store.activeCity.value, 1, undefined, undefined, undefined, store.activeScope.value)
 }
 </script>
 <style scoped>

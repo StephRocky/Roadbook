@@ -1,7 +1,7 @@
-import { resolveCityCenter } from './cityPresets'
+import { resolveRegionCenter } from './cityPresets'
 import { sanitizeField, sliceChars } from './inputGuard'
 import { SECURITY_CONFIG } from './securityConfig'
-import type { Trip, Waypoint } from './types'
+import type { MapScope, RegionStop, Trip, Waypoint } from './types'
 
 export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
   const c = (city || '').trim()
@@ -27,21 +27,21 @@ export function isAmapValidCoord(lng: number, lat: number): boolean {
   return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat
 }
 
-export function validateTripStaticForAmap(
-  trip: Trip,
+export function validateStopStaticForAmap(
+  stop: RegionStop,
   explicitCoordWpIds?: Set<string>
 ): { ok: true } | { ok: false; reason: string } {
-  if (isFictionalCityName(trip.city)) {
+  if (isFictionalCityName(stop.name)) {
     return {
       ok: false,
-      reason: `高德底图仅支持真实城市，已拦截虚构城市「${trip.city}」的行程。如需使用虚拟地图请切换至离线模拟地图。`
+      reason: `高德底图仅支持真实地区，已拦截虚构地点「${stop.name}」。如需使用虚拟地图请切换至离线模拟地图。`
     }
   }
-  const allWps = trip.days.flatMap((d) => d.waypoints)
-  if (isLosSantosCity(trip.city, allWps)) {
+  const allWps = stop.days.flatMap((d) => d.waypoints)
+  if (isLosSantosCity(stop.name, allWps)) {
     return {
       ok: false,
-      reason: '检测到洛圣都虚拟坐标，高德底图已拦截导入。请切回离线模拟地图后导入，或改用真实城市坐标。'
+      reason: '检测到洛圣都虚拟坐标，高德底图已拦截导入。请切回离线模拟地图后导入，或改用真实地区坐标。'
     }
   }
   for (const wp of allWps) {
@@ -56,23 +56,42 @@ export function validateTripStaticForAmap(
   return { ok: true }
 }
 
-export function createDefaultAmapTrip(cityName = '广州'): Trip {
-  const city = sanitizeField(cityName, 'cityName') || '广州'
+export function validateTripStaticForAmap(
+  trip: Trip,
+  explicitCoordWpIds?: Set<string>
+): { ok: true } | { ok: false; reason: string } {
+  for (const stop of trip.stops) {
+    const res = validateStopStaticForAmap(stop, explicitCoordWpIds)
+    if (!res.ok) return res
+  }
+  return { ok: true }
+}
+
+export function createDefaultAmapTrip(regionName = '广州', scope: MapScope = 'city'): Trip {
+  const name = sanitizeField(regionName, 'cityName') || '广州'
   const today = new Date()
   const day1Date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const ts = Date.now()
   return {
-    id: `trip_amap_blank_${Date.now()}`,
-    title: sliceChars(`${city}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
-    city,
-    center: resolveCityCenter(city),
+    id: `trip_amap_blank_${ts}`,
     createdAt: day1Date,
-    days: [
+    stops: [
       {
-        id: `day_blank_${Date.now()}_1`,
-        dayIndex: 1,
-        date: day1Date,
-        title: sliceChars(`${city}探索 Day 1`, SECURITY_CONFIG.fields.dayTitle.maxLength),
-        waypoints: []
+        id: `stop_blank_${ts}_1`,
+        name,
+        title: sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
+        scope,
+        center: resolveRegionCenter(name, scope),
+        days: [
+          {
+            id: `day_blank_${ts}_1`,
+            dayIndex: 1,
+            date: day1Date,
+            title: sliceChars(`${name}探索 Day 1`, SECURITY_CONFIG.fields.dayTitle.maxLength),
+            waypoints: [],
+            routeDrawn: false
+          }
+        ]
       }
     ]
   }

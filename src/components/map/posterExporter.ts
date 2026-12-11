@@ -1,7 +1,7 @@
 import { buildStandaloneSvgString, GTA_ICONS } from '@/assets/gta-icons/icons'
 import { formatTimeConstraintBadge } from '@/core/markdownParser'
 import { totalRouteDistanceKm } from '@/core/routeOptimizer'
-import type { DayPlan, GtaIconKey, Trip, Waypoint } from '@/core/types'
+import type { DayPlan, GtaIconKey, RegionStop, Trip, Waypoint } from '@/core/types'
 
 const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
 const MONO = '"SF Mono", Menlo, monospace'
@@ -249,11 +249,11 @@ function drawRouteThumbnail(
 }
 
 export async function generateMissionPosterDataUrl(opt: {
-  trip: Trip; mode: 'single' | 'all'; activeDay: DayPlan; theme: 'dark' | 'light'
+  trip: Trip; stop: RegionStop; mode: 'single' | 'all'; activeDay: DayPlan; theme: 'dark' | 'light'
 }): Promise<string> {
-  const { trip, mode, activeDay, theme } = opt
+  const { trip, stop, mode, activeDay, theme } = opt
   const dark = theme === 'dark'
-  const days = mode === 'single' ? [activeDay] : trip.days
+  const days = mode === 'single' ? [activeDay] : stop.days
   const pts = days.reduce((s, d) => s + d.waypoints.length, 0)
   const W = 1080, headH = 248, thumbH = 480, dayH = 92, rowH = 152
   const H = Math.max(mode === 'single' ? 1740 : 1920, headH + thumbH + 170 + days.length * dayH + Math.max(pts, 2) * rowH + 80)
@@ -284,14 +284,14 @@ export async function generateMissionPosterDataUrl(opt: {
 
   const headInnerW = W - 112 - 80
   c.fillStyle = '#A855F7'; c.font = `800 21px ${SANS}`
-  c.fillText(`WAYPOINT · ${trip.city}`, 96, 100, headInnerW)
+  c.fillText(`WAYPOINT · ${stop.name}${stop.scope === 'province' ? ' (省级)' : ''}`, 96, 100, headInnerW)
   c.fillStyle = fg; c.font = `800 42px ${SANS}`
-  c.fillText(mode === 'single' ? `Day ${activeDay.dayIndex} · ${activeDay.title}` : trip.title, 96, 156, headInnerW)
+  c.fillText(mode === 'single' ? `Day ${activeDay.dayIndex} · ${activeDay.title}` : (stop.title || `${stop.name}行程`), 96, 156, headInnerW)
 
   const totalKm = days.reduce((s, d) => s + totalRouteDistanceKm(d.waypoints), 0).toFixed(1)
   const done = days.reduce((s, d) => s + d.waypoints.filter(w => w.checkedIn).length, 0)
-  const firstDate = trip.days[0]?.date || ''
-  const lastDate = trip.days[trip.days.length - 1]?.date || ''
+  const firstDate = stop.days[0]?.date || ''
+  const lastDate = stop.days[stop.days.length - 1]?.date || ''
   const dateLbl =
     mode === 'single'
       ? activeDay.date
@@ -311,7 +311,7 @@ export async function generateMissionPosterDataUrl(opt: {
   c.fillText(metaLine, 96, 198, headInnerW)
 
   // Running-app style GPS route thumbnail
-  drawRouteThumbnail(c, { x: 56, y: headH, w: W - 112, h: thumbH }, days, trip.city, totalKm, dark)
+  drawRouteThumbnail(c, { x: 56, y: headH, w: W - 112, h: thumbH }, days, stop.name, totalKm, dark)
 
   const imgs = new Map<string, HTMLImageElement>()
   await Promise.all(
