@@ -99,33 +99,6 @@ const addDaysIso = (base: string, off: number) => {
   d.setDate(d.getDate() + off); return fmtIso(d)
 }
 
-function locateBlankAmap(notify = false) {
-  const blankOk = () =>
-    state.settings.mapMode === 'amap' &&
-    state.trip.stops.length === 1 &&
-    state.trip.stops[0].days.length === 1 &&
-    !state.trip.stops[0].days[0].waypoints.length
-  if (!blankOk() || !state.trip.id.startsWith('trip_amap_blank_')) return
-  if (typeof navigator === 'undefined' || !navigator.geolocation) { if (notify) showToast('当前环境不支持定位，已使用「广州」空白行程模板'); return }
-  navigator.geolocation.getCurrentPosition(async pos => {
-    const auth = resolveAmapAuth(state.settings.amapKey, state.settings.amapSecurityCode)
-    if (!blankOk() || auth.mode === 'none') return
-    const lng = +pos.coords.longitude.toFixed(5), lat = +pos.coords.latitude.toFixed(5)
-    if (!isAmapValidCoord(lng, lat)) { if (notify) showToast('当前位置不在高德合法区域，已使用「广州」空白行程模板'); return }
-    const { reverseGeocodeCity } = await loadAmap()
-    const detected = await reverseGeocodeCity(lng, lat, auth.key, auth.securityCode, auth.serviceHost).catch(() => null)
-    if (!detected || isFictionalCityName(detected) || !blankOk()) return
-    const blank = createDefaultAmapTrip(detected, 'city')
-    blank.stops[0].center = { lng, lat }
-    state.trip = blank
-    state.activeStopId = blank.stops[0].id
-    state.activeDayId = blank.stops[0].days[0].id
-    state.selectedWaypointId = null
-    state.replayTick++
-    showToast(`已定位至「${detected}」，已生成当地空白行程模板`)
-  }, () => { if (notify) showToast('未获取位置授权，已使用「广州」空白行程模板') }, { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 })
-}
-if (initSet.mapMode === 'amap' && state.trip.id.startsWith('trip_amap_blank_')) locateBlankAmap(false)
 
 function flushTrip() { clearTimeout(persistTimer); persistTimer = undefined; try { localStorage.setItem(tripKey(state.settings.mapMode), JSON.stringify(state.trip)) } catch {} }
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushTrip)
@@ -242,8 +215,7 @@ export function useTripStore() {
     state.selectedWaypointId = null
     state.replayTick++
     if (mode === 'amap') {
-      if (state.trip.id.startsWith('trip_amap_blank_')) locateBlankAmap(true)
-      else showToast(amapAuth.value.mode === 'byok' ? '已切换至高德地图（个人 Key）' : '已切换至高德地图（公共体验代理）')
+      showToast(amapAuth.value.mode === 'byok' ? '已切换至高德地图（个人 Key）' : '已切换至高德地图（公共体验代理）')
     } else {
       showToast('已切换至离线模拟地图')
     }

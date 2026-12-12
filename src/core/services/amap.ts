@@ -128,7 +128,7 @@ export function loadAmapSdk(apiKey: string, securityCode = '', explicitServiceHo
     }
     const s = document.createElement('script')
     s.async = true
-    s.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.PlaceSearch,AMap.Geocoder,AMap.DistrictSearch&callback=${cbName}`
+    s.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.PlaceSearch,AMap.DistrictSearch&callback=${cbName}`
     s.onerror = () => fail('高德地图 SDK 加载失败，请检查 Key、安全密钥或域名白名单')
     scriptEl = s
     document.head.appendChild(s)
@@ -416,36 +416,4 @@ const placeSearch = (AMap: any, opts: Record<string, any>, kw: string) =>
     }
   })
 
-const regeocode = (AMap: any, lng: number, lat: number, radius: number, extensions: 'all' | 'base') =>
-  new Promise<any>((resolve) => {
-    try {
-      new AMap.Geocoder({ radius, extensions }).getAddress([lng, lat], (status: string, res: any) =>
-        resolve(status === 'complete' ? res?.regeocode || null : null)
-      )
-    } catch { resolve(null) }
-  })
 
-export async function reverseGeocodeAmap(
-  lng: number, lat: number, apiKey: string, securityCode = '', serviceHost = ''
-): Promise<{ name: string; address: string } | null> {
-  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
-  if (!auth.key || !isAmapValidCoord(lng, lat)) return null
-  const regeo = await regeocode(await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost), lng, lat, 500, 'all')
-  if (!regeo) return null
-  const rawName = regeo.pois?.[0]?.name || regeo.aois?.[0]?.name || regeo.addressComponent?.township || regeo.addressComponent?.district || '地图标点'
-  return {
-    name: sanitizeField(rawName, 'waypointName') || '地图标点',
-    address: sanitizeField(regeo.formattedAddress || '', 'waypointAddress')
-  }
-}
-
-export async function reverseGeocodeCity(
-  lng: number, lat: number, apiKey: string, securityCode = '', serviceHost = ''
-): Promise<string | null> {
-  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
-  if (!auth.key || !isAmapValidCoord(lng, lat)) return null
-  const comp = (await regeocode(await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost), lng, lat, 1000, 'base'))?.addressComponent
-  if (!comp) return null
-  const raw = (Array.isArray(comp.city) ? comp.city[0] : comp.city) || comp.province || ''
-  return sanitizeField(String(raw).replace(/市$/, '').trim(), 'cityName') || null
-}
