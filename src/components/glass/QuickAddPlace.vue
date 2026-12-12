@@ -99,14 +99,14 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .qa-spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:qa-rot .7s linear infinite}
 @keyframes qa-rot{to{transform:rotate(360deg)}}
 .qa-panel{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:16px;border:1px solid var(--glass-border);background:var(--glass-bg-elevated)}
-.place-up .qa-panel{position:absolute;left:0;right:0;bottom:calc(100% + 10px);z-index:40;box-shadow:0 16px 40px rgba(0,0,0,.45),inset 0 1px 0 var(--glass-specular)}
+.place-up .qa-panel{position:absolute;left:0;right:0;bottom:calc(100% + 10px);z-index:40;box-shadow:var(--panel-up-shadow)}
 .place-down .qa-panel{margin-top:8px;background:var(--badge-bg)}
 .qa-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--text-secondary);padding:0 2px}
 .qa-close{width:20px;height:20px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .qa-close:hover{background:var(--badge-bg);color:var(--text-primary)}
 .qa-list{display:flex;flex-direction:column;gap:5px;max-height:236px;overflow-y:auto;padding-right:2px}
-.qa-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:11px;border:1px solid var(--divider);background:rgba(15,23,42,.38);color:var(--text-primary);cursor:pointer;transition:border-color .15s,background .15s}
-.qa-item:hover{border-color:var(--gta-gps);background:rgba(168,85,247,.18)}
+.qa-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:11px;border:1px solid var(--divider);background:var(--card-sub-bg);color:var(--text-primary);cursor:pointer;transition:border-color .15s,background .15s}
+.qa-item:hover{border-color:var(--gta-gps);background:var(--accent-chip-bg)}
 .qa-item:disabled{opacity:.6;cursor:wait}
 .qa-item-top{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
 .qa-idx{color:#C084FC;font-weight:700;flex-shrink:0}
@@ -118,7 +118,5 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDo
 .qa-pop-up-enter-active,.qa-pop-up-leave-active,.qa-pop-down-enter-active,.qa-pop-down-leave-active{transition:opacity .18s,transform .18s cubic-bezier(.22,1,.36,1)}
 .qa-pop-up-enter-from,.qa-pop-up-leave-to{opacity:0;transform:translateY(8px)}
 .qa-pop-down-enter-from,.qa-pop-down-leave-to{opacity:0;transform:translateY(-6px)}
-:global([data-theme="light"]) .qa-item{background:rgba(255,255,255,.72)}
-:global([data-theme="light"]) .qa-item:hover{background:rgba(168,85,247,.14)}
-:global([data-theme="light"]) .place-up .qa-panel{box-shadow:0 14px 36px rgba(15,23,42,.16),inset 0 1px 0 rgba(255,255,255,.92)}
+
 </style>

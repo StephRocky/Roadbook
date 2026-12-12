@@ -134,13 +134,11 @@ async function handleSave() {
 .section-label{margin-top:6px;font-size:12px;font-weight:700;color:#C084FC;letter-spacing:.3px}
 .key-status-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--badge-bg);border:1px solid var(--divider);font-size:11.5px}
 .status-pill{padding:2px 8px;border-radius:999px;font-weight:700;background:rgba(148,163,184,.16);color:var(--text-secondary)}
-.status-pill.ok{background:rgba(16,185,129,.18);color:#34D399}
-.status-pill.proxy{background:rgba(168,85,247,.2);color:#D8B4FE}
-:global([data-theme="light"]) .status-pill.proxy{color:#7E22CE}
+.status-pill.ok{background:rgba(16,185,129,.18);color:var(--tag-done-text)}
+.status-pill.proxy{background:var(--accent-chip-bg);color:var(--accent-text)}
 .status-note{color:var(--text-muted);line-height:1.4}
 .apply-hint{font-size:11.5px;line-height:1.55;color:var(--text-secondary);background:rgba(168,85,247,.08);border:1px dashed rgba(192,132,252,.35);border-radius:12px;padding:8px 10px}
-.apply-hint a{color:#C084FC;font-weight:700;text-decoration:underline;margin:0 2px}
-:global([data-theme="light"]) .apply-hint a{color:#7C3AED}
+.apply-hint a{color:var(--accent-text);font-weight:700;text-decoration:underline;margin:0 2px}
 .security-tip{font-size:11.5px;line-height:1.5;color:var(--text-secondary);background:var(--badge-bg);border:1px solid var(--divider);border-radius:12px;padding:8px 10px}
 .pref-list{display:flex;flex-direction:column;gap:8px}
 .pref-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:14px;background:var(--badge-bg);border:1px solid var(--divider)}
@@ -150,6 +148,5 @@ async function handleSave() {
 .seg-btn:hover{color:var(--text-primary)}
 .seg-btn.active{background:linear-gradient(135deg,rgba(168,85,247,.88),rgba(124,58,237,.88));color:#fff;box-shadow:0 2px 10px rgba(168,85,247,.32)}
 .action-row{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
-.danger{color:#FDA4AF;border-color:rgba(244,63,94,.35)}
-:global([data-theme="light"]) .danger{color:#E11D48;border-color:rgba(225,29,72,.35)}
+.danger{color:var(--danger-text);border-color:var(--danger-border)}
 </style>

@@ -144,8 +144,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
+import AiChatPanel from '@/components/glass/AiChatPanel.vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import QuickAddPlace from '@/components/glass/QuickAddPlace.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
@@ -154,8 +155,6 @@ import { useTripViewActions } from '@/core/useTripViewActions'
 
 const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
 const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
-
-const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 defineEmits<{
   (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
@@ -236,15 +235,12 @@ function confirmDeleteStop() {
 .stop-tab-wrap.active{background:rgba(168,85,247,.22);border-color:rgba(192,132,252,.55)}
 .stop-tab-wrap.active .stop-tab{color:var(--text-primary)}
 .stop-tab{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:all .16s}
-.stop-tab.add-stop{border:1px dashed rgba(192,132,252,.55);color:#D8B4FE;background:rgba(168,85,247,.1);flex-shrink:0}
+.stop-tab.add-stop{border:1px dashed rgba(192,132,252,.55);color:var(--accent-text);background:rgba(168,85,247,.1);flex-shrink:0}
 .stop-tab.add-stop:hover{background:rgba(168,85,247,.22);color:var(--text-primary)}
 .stop-tab.new-trip-btn{border:1px solid var(--divider);background:var(--badge-bg);font-size:11.5px;color:var(--text-secondary)}
 .stop-tab.new-trip-btn:hover{border-color:var(--glass-border);color:var(--text-primary)}
-.scope-badge{font-size:10px;font-weight:800;padding:1px 5px;border-radius:5px;background:rgba(56,189,248,.2);color:#7DD3FC}
-.scope-badge.province{background:rgba(251,191,36,.22);color:#FDE68A}
-:global([data-theme="light"]) .scope-badge{color:#0369A1}
-:global([data-theme="light"]) .scope-badge.province{color:#B45309}
-:global([data-theme="light"]) .stop-tab.add-stop{color:#7C3AED}
+.scope-badge{font-size:10px;font-weight:800;padding:1px 5px;border-radius:5px;background:rgba(56,189,248,.2);color:var(--scope-city-text)}
+.scope-badge.province{background:rgba(251,191,36,.22);color:var(--scope-prov-text)}
 .day-tabs-bar{display:flex;align-items:center;gap:5px;flex-shrink:0}
 .day-tabs{flex:1;min-width:0;display:flex;align-items:center;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 .day-tabs::-webkit-scrollbar{display:none}
@@ -278,15 +274,13 @@ function confirmDeleteStop() {
 .wp-name{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wp-meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .pill{font-size:10.5px;padding:1px 6px;border-radius:6px;font-weight:700}
-.pill.start{background:rgba(16,185,129,.2);color:#6EE7B7}
-.pill.end{background:rgba(244,63,94,.2);color:#FDA4AF}
-.pill.time{background:rgba(168,85,247,.22);color:#E9D5FF}
-.pill.done{background:rgba(52,211,153,.18);color:#34D399}
+.pill.start{background:rgba(16,185,129,.2);color:var(--tag-start-text)}
+.pill.end{background:rgba(244,63,94,.2);color:var(--tag-end-text)}
+.pill.time{background:var(--accent-chip-bg);color:var(--accent-chip-text)}
+.pill.done{background:rgba(52,211,153,.18);color:var(--tag-done-text)}
 .wp-note{margin-top:4px;font-size:11.5px;color:var(--text-secondary);line-height:1.4}
-.delete-btn{padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid rgba(251,113,133,.5);background:rgba(244,63,94,.2);color:#FDA4AF;cursor:pointer;flex-shrink:0;transition:all .16s}
-.delete-btn:hover{background:#F43F5E;border-color:#FB7185;color:#fff}
-:global([data-theme="light"]) .delete-btn{background:rgba(244,63,94,.12);border-color:rgba(225,29,72,.38);color:#E11D48}
-:global([data-theme="light"]) .delete-btn:hover{background:#E11D48;border-color:#E11D48;color:#fff}
+.delete-btn{padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-text);cursor:pointer;flex-shrink:0;transition:all .16s}
+.delete-btn:hover{background:var(--danger-active-bg);border-color:var(--danger-active-border);color:#fff}
 .right-drawer{position:absolute;top:84px;right:16px;bottom:54px;width:360px;z-index:16;border-radius:26px;padding:16px}
 .slide-right-enter-active,.slide-right-leave-active{transition:all .26s cubic-bezier(.22,1,.36,1)}
 .slide-right-enter-from,.slide-right-leave-to{opacity:0;transform:translateX(28px)}

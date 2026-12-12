@@ -47,20 +47,20 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
+import CitySwitchModal from '@/components/glass/CitySwitchModal.vue'
+import IconGalleryModal from '@/components/glass/IconGalleryModal.vue'
+import IconPickerModal from '@/components/glass/IconPickerModal.vue'
+import MarkdownModal from '@/components/glass/MarkdownModal.vue'
+import OnboardingGuideBar from '@/components/glass/OnboardingGuideBar.vue'
+import PosterModal from '@/components/glass/PosterModal.vue'
+import SettingsModal from '@/components/glass/SettingsModal.vue'
+import WaypointFormModal from '@/components/glass/WaypointFormModal.vue'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey } from '@/core/types'
 import { useViewport } from '@/core/useViewport'
 
 const DesktopView = defineAsyncComponent(() => import('@/views/desktop/DesktopView.vue'))
 const MobileView = defineAsyncComponent(() => import('@/views/mobile/MobileView.vue'))
-const IconGalleryModal = defineAsyncComponent(() => import('@/components/glass/IconGalleryModal.vue'))
-const SettingsModal = defineAsyncComponent(() => import('@/components/glass/SettingsModal.vue'))
-const MarkdownModal = defineAsyncComponent(() => import('@/components/glass/MarkdownModal.vue'))
-const PosterModal = defineAsyncComponent(() => import('@/components/glass/PosterModal.vue'))
-const IconPickerModal = defineAsyncComponent(() => import('@/components/glass/IconPickerModal.vue'))
-const WaypointFormModal = defineAsyncComponent(() => import('@/components/glass/WaypointFormModal.vue'))
-const CitySwitchModal = defineAsyncComponent(() => import('@/components/glass/CitySwitchModal.vue'))
-const OnboardingGuideBar = defineAsyncComponent(() => import('@/components/glass/OnboardingGuideBar.vue'))
 
 const store = useTripStore()
 const { isMobile } = useViewport(860)

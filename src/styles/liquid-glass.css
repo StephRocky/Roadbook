@@ -8,6 +8,10 @@
   --glass-pill-shadow:0 8px 24px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.24);
   --text-primary:rgba(255,255,255,.94);--text-secondary:rgba(255,255,255,.64);--text-muted:rgba(255,255,255,.42);
   --divider:rgba(255,255,255,.1);--input-bg:rgba(10,14,20,.52);--badge-bg:rgba(255,255,255,.1);
+  --card-bg:#181F2C;--card-sub-bg:rgba(15,23,42,.36);--panel-up-shadow:0 16px 40px rgba(0,0,0,.45),inset 0 1px 0 var(--glass-specular);
+  --danger-bg:rgba(244,63,94,.2);--danger-border:rgba(251,113,133,.5);--danger-text:#FDA4AF;--danger-active-bg:#F43F5E;--danger-active-border:#FB7185;
+  --accent-text:#D8B4FE;--accent-chip-bg:rgba(168,85,247,.22);--accent-chip-text:#E9D5FF;
+  --scope-city-text:#7DD3FC;--scope-prov-text:#FDE68A;--tag-start-text:#6EE7B7;--tag-end-text:#FDA4AF;--tag-done-text:#34D399;--warn-text:#FBBF24;
 }
 [data-theme="light"]{
   --bg-canvas:#E6EBF1;--glass-bg:rgba(255,255,255,.62);--glass-bg-elevated:rgba(255,255,255,.8);--glass-bg-hover:rgba(15,23,42,.06);
@@ -16,6 +20,10 @@
   --glass-pill-shadow:0 8px 20px rgba(15,23,42,.1),inset 0 1px 0 rgba(255,255,255,.95);
   --text-primary:rgba(15,23,42,.92);--text-secondary:rgba(15,23,42,.62);--text-muted:rgba(15,23,42,.44);
   --divider:rgba(15,23,42,.1);--input-bg:rgba(255,255,255,.72);--badge-bg:rgba(15,23,42,.07);
+  --card-bg:rgba(255,255,255,.88);--card-sub-bg:rgba(255,255,255,.78);--panel-up-shadow:0 14px 36px rgba(15,23,42,.16),inset 0 1px 0 rgba(255,255,255,.92);
+  --danger-bg:rgba(244,63,94,.12);--danger-border:rgba(225,29,72,.38);--danger-text:#E11D48;--danger-active-bg:#E11D48;--danger-active-border:#E11D48;
+  --accent-text:#7C3AED;--accent-chip-bg:rgba(168,85,247,.14);--accent-chip-text:#6B21A8;
+  --scope-city-text:#0369A1;--scope-prov-text:#B45309;--tag-start-text:#047857;--tag-end-text:#BE123C;--tag-done-text:#047857;--warn-text:#B45309;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body,#app{width:100%;height:100%;overflow:hidden;font-family:var(--font-sans);background:var(--bg-canvas);color:var(--text-primary);-webkit-font-smoothing:antialiased}

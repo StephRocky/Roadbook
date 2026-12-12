@@ -356,8 +356,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
 .city-search-row{display:flex;gap:8px}
 .city-search-row .liquid-input{flex:1;min-width:0}
 .city-cand-list{display:flex;flex-direction:column;gap:5px;padding:8px;border-radius:14px;border:1px solid var(--glass-border);background:var(--badge-bg);max-height:190px;overflow-y:auto}
-.city-cand-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--divider);background:rgba(15,23,42,.35);color:var(--text-primary);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
-:global([data-theme="light"]) .city-cand-item{background:rgba(255,255,255,.72)}
+.city-cand-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--divider);background:var(--card-sub-bg);color:var(--text-primary);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
 .city-cand-item:hover,.city-cand-item.active{border-color:var(--gta-gps);background:rgba(168,85,247,.18)}
 .cand-name{font-size:13px;font-weight:700;white-space:nowrap}
 .cand-path{font-size:11.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -372,8 +371,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
 .date-error{font-size:11.5px;color:#FDA4AF;padding:6px 10px;border-radius:10px;background:rgba(244,63,94,.14);border:1px solid rgba(244,63,94,.38)}
 .cal-ico{display:inline-flex;color:#C084FC;flex-shrink:0}
 .date-main{font-size:13.5px;font-weight:700;letter-spacing:.2px;white-space:nowrap;flex-shrink:0}
-.weekday-chip{padding:2px 7px;border-radius:999px;background:rgba(168,85,247,.18);border:1px solid rgba(192,132,252,.32);color:#E9D5FF;font-size:11px;font-weight:700;white-space:nowrap;flex-shrink:0}
-:global([data-theme="light"]) .weekday-chip{color:#6B21A8;background:rgba(168,85,247,.14)}
+.weekday-chip{padding:2px 7px;border-radius:999px;background:var(--accent-chip-bg);border:1px solid rgba(192,132,252,.32);color:var(--accent-chip-text);font-size:11px;font-weight:700;white-space:nowrap;flex-shrink:0}
 .chev{margin-left:auto;font-size:12px;color:var(--text-muted);flex-shrink:0;transition:transform .2s cubic-bezier(.22,1,.36,1)}
 .chev.open{transform:rotate(180deg);color:var(--gta-gps)}
 .cal-panel{padding:12px;border-radius:18px;border:1px solid var(--glass-border);background:var(--glass-bg-elevated);box-shadow:0 14px 36px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.16);display:flex;flex-direction:column;gap:10px}

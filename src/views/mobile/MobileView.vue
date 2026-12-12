@@ -154,8 +154,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
+import AiChatPanel from '@/components/glass/AiChatPanel.vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import QuickAddPlace from '@/components/glass/QuickAddPlace.vue'
 import TacticalMapCanvas from '@/components/map/TacticalMapCanvas.vue'
@@ -164,8 +165,6 @@ import { useTripViewActions } from '@/core/useTripViewActions'
 
 const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
 const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
-
-const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
 defineEmits<{
   (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
@@ -260,10 +259,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .m-day-pill-wrap.active .m-day-pill{color:var(--text-primary)}
 .m-day-pill{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;flex-shrink:0}
 .m-day-pill.city{background:var(--badge-bg);border-color:var(--divider);color:var(--text-primary)}
-.m-day-pill.add-stop{padding:5px 9px;border:1px dashed rgba(192,132,252,.5);color:#D8B4FE;background:rgba(168,85,247,.1)}
+.m-day-pill.add-stop{padding:5px 9px;border:1px dashed rgba(192,132,252,.5);color:var(--accent-text);background:rgba(168,85,247,.1)}
 .m-day-pill.add-day{padding:5px 10px;border:1px dashed var(--divider);background:var(--badge-bg)}
-.m-scope-dot{font-size:9.5px;font-weight:800;padding:1px 4px;border-radius:4px;background:rgba(56,189,248,.22);color:#7DD3FC}
-.m-scope-dot.province{background:rgba(251,191,36,.22);color:#FDE68A}
+.m-scope-dot{font-size:9.5px;font-weight:800;padding:1px 4px;border-radius:4px;background:rgba(56,189,248,.22);color:var(--scope-city-text)}
+.m-scope-dot.province{background:rgba(251,191,36,.22);color:var(--scope-prov-text)}
 .m-day-del{width:18px;height:18px;margin-right:4px;border-radius:999px;border:none;background:transparent;color:var(--text-muted);font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .m-day-del:hover{background:rgba(244,63,94,.24);color:#FDA4AF}
 .m-empty{padding:18px 12px;border-radius:16px;border:1px dashed var(--glass-border);background:var(--badge-bg);display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);text-align:center}
@@ -281,8 +280,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .liquid-pill.sm{padding:6px 11px;font-size:12px}
 .m-list{flex:1;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
 .m-list-items{display:flex;flex-direction:column;gap:8px}
-.m-wp-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:16px;background:#181F2C;border:1px solid var(--divider);cursor:pointer;transition:border-color .16s,background .16s}
-:global([data-theme="light"]) .m-wp-row{background:#F5F8FC}
+.m-wp-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:16px;background:var(--card-bg);border:1px solid var(--divider);cursor:pointer;transition:border-color .16s,background .16s}
 .m-wp-row.selected{border-color:var(--gta-gps);background:rgba(168,85,247,.14)}
 .m-wp-row.checked{border-color:rgba(52,211,153,.45)}
 .m-icon-tap{background:transparent;border:none;padding:0;cursor:pointer;flex-shrink:0}
@@ -290,14 +288,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 .idx{color:var(--text-muted);margin-right:3px}
 .m-wp-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
 .tag{font-size:10px;padding:1px 6px;border-radius:6px;font-weight:700}
-.tag.start{background:rgba(16,185,129,.2);color:#6EE7B7}
-.tag.end{background:rgba(244,63,94,.2);color:#FDA4AF}
-.tag.time{background:rgba(168,85,247,.22);color:#E9D5FF}
-.tag.done{background:rgba(52,211,153,.18);color:#34D399}
-.m-delete-btn{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(251,113,133,.5);background:rgba(244,63,94,.2);color:#FDA4AF;cursor:pointer;flex-shrink:0;transition:all .16s}
-.m-delete-btn:active{background:#F43F5E;border-color:#FB7185;color:#fff}
-:global([data-theme="light"]) .m-delete-btn{background:rgba(244,63,94,.12);border-color:rgba(225,29,72,.38);color:#E11D48}
-:global([data-theme="light"]) .m-delete-btn:active{background:#E11D48;border-color:#E11D48;color:#fff}
+.tag.start{background:rgba(16,185,129,.2);color:var(--tag-start-text)}
+.tag.end{background:rgba(244,63,94,.2);color:var(--tag-end-text)}
+.tag.time{background:var(--accent-chip-bg);color:var(--accent-chip-text)}
+.tag.done{background:rgba(52,211,153,.18);color:var(--tag-done-text)}
+.m-delete-btn{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-text);cursor:pointer;flex-shrink:0;transition:all .16s}
+.m-delete-btn:active{background:var(--danger-active-bg);border-color:var(--danger-active-border);color:#fff}
 .mobile-ai-sheet{width:100%;max-width:520px;height:78vh;border-radius:26px;padding:10px 16px 16px;display:flex;flex-direction:column;transition:transform .26s cubic-bezier(.22,1,.36,1)}
 .ai-drag-bar{padding:4px 0 8px;cursor:grab;touch-action:none;flex-shrink:0}
 .ai-body-wrap{flex:1;min-height:0}

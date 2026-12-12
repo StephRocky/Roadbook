@@ -316,7 +316,7 @@ async function handleSubmit() {
 .poi-candidates{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:14px;background:var(--badge-bg);border:1px solid var(--glass-border)}
 .cand-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-secondary)}
 .sync-name-opt{display:inline-flex;align-items:center;gap:5px;color:var(--text-primary);cursor:pointer}
-.cand-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:10px;border:1px solid var(--divider);background:rgba(15,23,42,.35);color:var(--text-primary);cursor:pointer;transition:border-color .15s,background .15s}
+.cand-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:10px;border:1px solid var(--divider);background:var(--card-sub-bg);color:var(--text-primary);cursor:pointer;transition:border-color .15s,background .15s}
 .cand-item:hover,.cand-item.active{border-color:var(--gta-gps);background:rgba(168,85,247,.18)}
 .cand-title{display:flex;align-items:center;gap:6px;font-size:12px}
 .cand-idx{color:#C084FC;font-weight:700}
@@ -328,8 +328,7 @@ async function handleSubmit() {
 .time-trigger.open{border-color:var(--gta-gps);box-shadow:0 0 0 3px rgba(168,85,247,.2)}
 .time-ico{display:inline-flex;color:#C084FC;flex-shrink:0}
 .time-type-text{white-space:nowrap}
-.time-val-chip{padding:2px 8px;border-radius:999px;background:rgba(168,85,247,.2);border:1px solid rgba(192,132,252,.35);color:#E9D5FF;font-size:11.5px;font-weight:700;white-space:nowrap}
-:global([data-theme="light"]) .time-val-chip{color:#6B21A8;background:rgba(168,85,247,.14)}
+.time-val-chip{padding:2px 8px;border-radius:999px;background:var(--accent-chip-bg);border:1px solid rgba(192,132,252,.35);color:var(--accent-chip-text);font-size:11.5px;font-weight:700;white-space:nowrap}
 .chev{margin-left:auto;font-size:12px;color:var(--text-muted);transition:transform .2s cubic-bezier(.22,1,.36,1)}
 .chev.open{transform:rotate(180deg);color:var(--gta-gps)}
 
