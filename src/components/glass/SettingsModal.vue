@@ -18,11 +18,16 @@
 
         <div class="section-label">2. 高德地图</div>
         <div class="key-status-bar">
-          <span class="status-pill" :class="{ ok: !!draft.amapKey.trim() }">{{ draft.amapKey.trim() ? '✓ 已配置 Key' : '未配置 Key' }}</span>
-          <span class="status-note">{{ store.state.settings.mapMode === 'amap' ? '已启用真实城市地图' : '填入高德 Key 并点击「完成」即可启用真实地图' }}</span>
+          <span class="status-pill" :class="amapStatusClass">{{ amapStatusText }}</span>
+          <span class="status-note">{{ amapStatusNote }}</span>
         </div>
-        <label class="field"><span>高德 Key</span><input v-model="draft.amapKey" :maxlength="F.amapKey.maxLength" autocomplete="off" class="liquid-input" placeholder="填入高德 Web 端 Key" /></label>
+        <label class="field"><span>高德 Key（可选，填入后优先使用个人额度）</span><input v-model="draft.amapKey" :maxlength="F.amapKey.maxLength" autocomplete="off" class="liquid-input" placeholder="填入高德 Web 端 (JS API) Key" /></label>
         <label class="field"><span>高德安全密钥</span><input v-model="draft.amapSecurityCode" :maxlength="F.amapSecurityCode.maxLength" type="password" autocomplete="off" class="liquid-input" placeholder="填入配套的安全密钥" /></label>
+        <div v-if="!draft.amapKey.trim()" class="apply-hint">
+          <span>免费申请个人独享 Key（3 步）：</span>
+          <a href="https://lbs.amap.com/" target="_blank" rel="noopener noreferrer">高德开放平台</a>
+          <span>→ 控制台创建应用 → 添加「Web 端 (JS API)」即可获得 Key 与安全密钥。</span>
+        </div>
 
         <p class="security-tip">在公共电脑使用时，可将下方「密钥保存」切为「仅本次会话」，关闭网页后自动清除。</p>
 
@@ -55,6 +60,7 @@
 
         <div class="action-row">
           <button type="button" class="liquid-btn" @click="$emit('open-icons')">浏览图标包 (20)</button>
+          <button type="button" class="liquid-btn" @click="onReplayOnboarding">重看演示引导</button>
           <button type="button" class="liquid-btn danger" @click="onClearKeys">清空已存密钥</button>
         </div>
       </div>
@@ -67,7 +73,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
+import { getPublicAmapConfig } from '@/core/amapGuard'
 import { validateApiBaseUrl, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useTripStore } from '@/core/store'
@@ -76,6 +83,15 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore(), s = store.state.settings, F = SECURITY_CONFIG.fields
 const draft = reactive({ deepseekApiKey: s.deepseekApiKey, deepseekBaseUrl: s.deepseekBaseUrl, deepseekModel: s.deepseekModel, amapKey: s.amapKey, amapSecurityCode: s.amapSecurityCode })
 const hadAmapKey = !!s.amapKey.trim(), prevAmapSig = `${s.amapKey.trim()}|${s.amapSecurityCode.trim()}`
+const hasPublicProxy = !!getPublicAmapConfig()
+
+const amapStatusClass = computed(() => (draft.amapKey.trim() ? 'ok' : hasPublicProxy ? 'proxy' : ''))
+const amapStatusText = computed(() => (draft.amapKey.trim() ? '✓ 个人独享 Key' : hasPublicProxy ? '✦ 公共体验代理' : '未配置 Key'))
+const amapStatusNote = computed(() => {
+  if (draft.amapKey.trim()) return s.mapMode === 'amap' ? '正在使用你的个人高德 Key' : '点击「完成」即可切换至个人高德真实地图'
+  if (hasPublicProxy) return '可直接体验真实地图（含每日限额），填入个人 Key 可独享额度'
+  return '填入高德 Key 并点击「完成」即可启用真实城市地图'
+})
 
 async function commitDraft(): Promise<boolean> {
   const apiKey = validateField(draft.deepseekApiKey, 'deepseekApiKey', { required: false })
@@ -100,11 +116,13 @@ async function commitDraft(): Promise<boolean> {
 function setTheme(theme: 'dark' | 'light') { if (s.mapTheme !== theme) store.toggleTheme() }
 async function setMapMode(mode: 'amap' | 'tactical') { if (s.mapMode === mode) return; if (!(await commitDraft())) return; store.setMapMode(mode) }
 function setKeyStorage(mode: 'local' | 'session') { if (s.keyStorageMode !== mode) store.toggleKeyStorageMode() }
+function onReplayOnboarding() { store.restartOnboarding(); emit('close') }
 function onClearKeys() { draft.deepseekApiKey = draft.amapKey = draft.amapSecurityCode = ''; store.clearSensitiveKeys() }
 async function handleSave() {
   const nextKey = draft.amapKey.trim(), keyChanged = `${nextKey}|${draft.amapSecurityCode.trim()}` !== prevAmapSig
   if (!(await commitDraft())) return
-  if (!nextKey && s.mapMode === 'amap') { store.setMapMode('tactical'); store.showToast('高德 Key 为空，已保存设置并切回模拟地图') }
+  if (!nextKey && !hasPublicProxy && s.mapMode === 'amap') { store.setMapMode('tactical'); store.showToast('高德 Key 为空，已保存设置并切回模拟地图') }
+  else if (!nextKey && hasPublicProxy && hadAmapKey) { store.showToast('已清空个人 Key，当前已回落至公共体验代理') }
   else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'tactical') { if (store.setMapMode('amap')) store.showToast('已保存高德 Key，已切换至高德地图') }
   else store.showToast('设置已保存')
   emit('close')
@@ -115,7 +133,12 @@ async function handleSave() {
 .key-status-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--badge-bg);border:1px solid var(--divider);font-size:11.5px}
 .status-pill{padding:2px 8px;border-radius:999px;font-weight:700;background:rgba(148,163,184,.16);color:var(--text-secondary)}
 .status-pill.ok{background:rgba(16,185,129,.18);color:#34D399}
+.status-pill.proxy{background:rgba(168,85,247,.2);color:#D8B4FE}
+:global([data-theme="light"]) .status-pill.proxy{color:#7E22CE}
 .status-note{color:var(--text-muted);line-height:1.4}
+.apply-hint{font-size:11.5px;line-height:1.55;color:var(--text-secondary);background:rgba(168,85,247,.08);border:1px dashed rgba(192,132,252,.35);border-radius:12px;padding:8px 10px}
+.apply-hint a{color:#C084FC;font-weight:700;text-decoration:underline;margin:0 2px}
+:global([data-theme="light"]) .apply-hint a{color:#7C3AED}
 .security-tip{font-size:11.5px;line-height:1.5;color:var(--text-secondary);background:var(--badge-bg);border:1px solid var(--divider);border-radius:12px;padding:8px 10px}
 .pref-list{display:flex;flex-direction:column;gap:8px}
 .pref-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:14px;background:var(--badge-bg);border:1px solid var(--divider)}

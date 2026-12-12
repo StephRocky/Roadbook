@@ -187,7 +187,7 @@ const store = useTripStore()
 const NAME_MAX = SECURITY_CONFIG.fields.waypointName.maxLength
 const NOTE_MAX = SECURITY_CONFIG.fields.waypointNote.maxLength
 const isEdit = computed(() => !!props.waypoint)
-const hasAmapKey = computed(() => !!store.state.settings.amapKey.trim())
+const hasAmapKey = computed(() => store.hasAmapAvailable.value)
 const isLosSantos = computed(() => isLosSantosCity(store.activeCity.value, store.activeDay.value?.waypoints || []))
 const TIME_OPTS = [['none', '不限'], ['hard', '固定点'], ['soft', '时段']] as const
 const ANCHOR_OPTS = [['none', '途径点'], ['start', '起点'], ['end', '终点']] as const
@@ -272,11 +272,16 @@ async function lookupCoord() {
   if (!check.ok) { store.showToast(check.error); return }
   geoLoading.value = true
   try {
-    const { searchAmapPoiCandidates } = await import('@/core/services/amap')
-    const list = await searchAmapPoiCandidates(check.value, store.activeCity.value, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value)
+    const { isAmapQuotaError, searchAmapPoiCandidates } = await import('@/core/services/amap')
+    const auth = store.amapAuth.value
+    const list = await searchAmapPoiCandidates(check.value, store.activeCity.value, auth.key, auth.securityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value, auth.serviceHost)
     candidates.value = list
     if (list.length === 1) applyCandidate(list[0])
     else store.showToast(list.length > 1 ? `在「${store.activeCity.value}」范围内找到 ${list.length} 个候选地点，请点选最匹配的一项` : `在「${store.activeCity.value}」范围内未检索到匹配地点，请调整关键词重试`)
+  } catch (err) {
+    const { isAmapQuotaError } = await import('@/core/services/amap')
+    if (isAmapQuotaError(err)) store.showToast('当前体验检索额度已用完，可在「设置」填入个人高德 Key 继续使用')
+    else store.showToast('地点检索失败，请稍后重试或检查高德配置')
   } finally { geoLoading.value = false }
 }
 

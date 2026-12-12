@@ -1,5 +1,5 @@
 import { computed, reactive, watch } from 'vue'
-import { createDefaultAmapTrip, isAmapValidCoord, isFictionalCityName, isLosSantosCity, validateTripStaticForAmap } from './amapGuard'
+import { createDefaultAmapTrip, isAmapValidCoord, isFictionalCityName, isLosSantosCity, resolveAmapAuth, validateTripStaticForAmap } from './amapGuard'
 import { findCityPreset, findProvincePreset, resolveRegionCenter } from './cityPresets'
 import { createDemoTrip } from './demoData'
 import { totalRouteDistanceKm } from './geo'
@@ -19,7 +19,7 @@ import {
 import { SECURITY_CONFIG } from './securityConfig'
 import type { ActiveAppMode, AppSettings, ChatMessage, GtaIconKey, MapScope, RegionStop, Trip, Waypoint } from './types'
 
-const K_TAC = 'waypoint_gta_trip_v4', K_AMAP = 'waypoint_amap_trip_v2', K_SET = 'waypoint_gta_settings_v1', K_SEC = 'waypoint_gta_secrets_v1'
+const K_TAC = 'waypoint_gta_trip_v4', K_AMAP = 'waypoint_amap_trip_v2', K_SET = 'waypoint_gta_settings_v1', K_SEC = 'waypoint_gta_secrets_v1', K_ONB = 'roadbook_onboarding_v1'
 const tripKey = (m: 'tactical' | 'amap') => (m === 'amap' ? K_AMAP : K_TAC)
 const loadAmap = () => import('./services/amap')
 
@@ -63,8 +63,16 @@ function persistSettings(v: AppSettings) {
 }
 
 const initSet = loadSettings()
-if (initSet.mapMode === 'amap' && !initSet.amapKey.trim()) initSet.mapMode = 'tactical'
+if (initSet.mapMode === 'amap' && resolveAmapAuth(initSet.amapKey, initSet.amapSecurityCode).mode === 'none') initSet.mapMode = 'tactical'
 const initTrip = loadTrip(initSet.mapMode)
+
+function loadOnboardingStatus(): 'pending' | 'done' | 'skipped' {
+  try {
+    const raw = localStorage.getItem(K_ONB)
+    if (raw === 'done' || raw === 'skipped') return raw
+  } catch {}
+  return 'pending'
+}
 
 const state = reactive({
   trip: initTrip,
@@ -77,6 +85,8 @@ const state = reactive({
   toast: '',
   routeWarning: null as { title: string; message: string } | null,
   aiLoading: false,
+  onboardingStatus: loadOnboardingStatus() as 'pending' | 'done' | 'skipped',
+  onboardingStep: 0,
   chatMessages: [{ id: 'welcome_1', role: 'assistant', timestamp: '09:00', content: '你好！直接告诉我你想去的地点或时间安排，我会帮你规划更顺路的行程。' }] as ChatMessage[]
 })
 
@@ -98,11 +108,12 @@ function locateBlankAmap(notify = false) {
   if (!blankOk() || !state.trip.id.startsWith('trip_amap_blank_')) return
   if (typeof navigator === 'undefined' || !navigator.geolocation) { if (notify) showToast('当前环境不支持定位，已使用「广州」空白行程模板'); return }
   navigator.geolocation.getCurrentPosition(async pos => {
-    if (!blankOk() || !state.settings.amapKey.trim()) return
+    const auth = resolveAmapAuth(state.settings.amapKey, state.settings.amapSecurityCode)
+    if (!blankOk() || auth.mode === 'none') return
     const lng = +pos.coords.longitude.toFixed(5), lat = +pos.coords.latitude.toFixed(5)
     if (!isAmapValidCoord(lng, lat)) { if (notify) showToast('当前位置不在高德合法区域，已使用「广州」空白行程模板'); return }
     const { reverseGeocodeCity } = await loadAmap()
-    const detected = await reverseGeocodeCity(lng, lat, state.settings.amapKey, state.settings.amapSecurityCode).catch(() => null)
+    const detected = await reverseGeocodeCity(lng, lat, auth.key, auth.securityCode, auth.serviceHost).catch(() => null)
     if (!detected || isFictionalCityName(detected) || !blankOk()) return
     const blank = createDefaultAmapTrip(detected, 'city')
     blank.stops[0].center = { lng, lat }
@@ -140,13 +151,14 @@ async function resolveRegionOnlineOrPreset(
   if (preset) {
     return { ok: true, center: { lng: preset.lng, lat: preset.lat } }
   }
-  if (!isLosSantosCity(regionName, []) && state.settings.amapKey.trim()) {
+  const auth = resolveAmapAuth(state.settings.amapKey, state.settings.amapSecurityCode)
+  if (!isLosSantosCity(regionName, []) && auth.mode !== 'none') {
     const amapSvc = await loadAmap()
-    const cands = await amapSvc.searchAmapCityCandidates(regionName, state.settings.amapKey, state.settings.amapSecurityCode, 1).catch(() => [])
+    const cands = await amapSvc.searchAmapCityCandidates(regionName, auth.key, auth.securityCode, 1, auth.serviceHost).catch(() => [])
     if (cands[0] && isAmapValidCoord(cands[0].lng, cands[0].lat)) {
       return { ok: true, center: { lng: cands[0].lng, lat: cands[0].lat } }
     }
-    const poi = await amapSvc.searchAmapPoi(regionName, regionName, state.settings.amapKey, state.settings.amapSecurityCode, scope).catch(() => null)
+    const poi = await amapSvc.searchAmapPoi(regionName, regionName, auth.key, auth.securityCode, scope, auth.serviceHost).catch(() => null)
     if (poi && isAmapValidCoord(poi.lng, poi.lat)) {
       return { ok: true, center: { lng: poi.lng, lat: poi.lat } }
     }
@@ -158,6 +170,10 @@ async function resolveRegionOnlineOrPreset(
 }
 
 export function useTripStore() {
+  const amapAuth = computed(() => resolveAmapAuth(state.settings.amapKey, state.settings.amapSecurityCode))
+  const hasAmapAvailable = computed(() => amapAuth.value.mode !== 'none')
+  const isUsingPublicAmap = computed(() => amapAuth.value.mode === 'proxy')
+  const showOnboarding = computed(() => state.onboardingStatus === 'pending' && state.settings.mapMode === 'tactical')
   const activeStop = computed<RegionStop>(() => state.trip.stops.find(s => s.id === state.activeStopId) || state.trip.stops[0])
   const activeStopDays = computed(() => activeStop.value?.days || [])
   const activeDay = computed(() => activeStop.value?.days.find(d => d.id === state.activeDayId) || activeStop.value?.days[0])
@@ -201,9 +217,23 @@ export function useTripStore() {
   const toggleTheme = () => { state.settings.mapTheme = state.settings.mapTheme === 'dark' ? 'light' : 'dark' }
   const dismissRouteWarning = () => { state.routeWarning = null }
 
+  function finishOnboarding(status: 'done' | 'skipped' = 'done') {
+    state.onboardingStatus = status
+    try { localStorage.setItem(K_ONB, status) } catch {}
+  }
+  function setOnboardingStep(step: number) {
+    state.onboardingStep = Math.max(0, Math.min(3, step))
+  }
+  function restartOnboarding() {
+    state.onboardingStatus = 'pending'
+    state.onboardingStep = 0
+    try { localStorage.removeItem(K_ONB) } catch {}
+    resetDemoTrip()
+  }
+
   function setMapMode(mode: 'tactical' | 'amap'): boolean {
     if (mode === state.settings.mapMode) return true
-    if (mode === 'amap' && !state.settings.amapKey.trim()) { showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图'); return false }
+    if (mode === 'amap' && !hasAmapAvailable.value) { showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图'); return false }
     flushTrip()
     state.settings.mapMode = mode
     state.trip = loadTrip(mode)
@@ -221,14 +251,16 @@ export function useTripStore() {
   }
   async function clearSensitiveKeys() {
     state.settings.deepseekApiKey = state.settings.amapKey = state.settings.amapSecurityCode = ''
-    setMapMode('tactical'); (await loadAmap()).resetAmapLoader()
+    if (!hasAmapAvailable.value) setMapMode('tactical')
+    ;(await loadAmap()).resetAmapLoader()
     try { localStorage.removeItem(K_SEC); sessionStorage.removeItem(K_SEC) } catch {}
-    showToast('已清空所有本地保存的密钥并切回离线模拟地图')
+    showToast(hasAmapAvailable.value ? '已清空个人密钥，当前回退至公共体验代理模式' : '已清空所有本地保存的密钥并切回离线模拟地图')
   }
 
   function toggleCheckIn(id: string) {
     const wp = activeDay.value?.waypoints.find(w => w.id === id); if (!wp) return
     wp.checkedIn = !wp.checkedIn; wp.checkedInAt = wp.checkedIn ? nowHHMM() : undefined; state.selectedWaypointId = wp.id
+    if (showOnboarding.value && state.onboardingStep === 0 && wp.checkedIn) state.onboardingStep = 1
     showToast(wp.checkedIn ? `✓ 已打卡「${wp.name}」 (${wp.checkedInAt})` : `已取消「${wp.name}」打卡`)
   }
   function setAnchor(id: string, role: 'isStart' | 'isEnd') {
@@ -265,10 +297,11 @@ export function useTripStore() {
     if (!addrCheck.ok) { showToast(addrCheck.error); return false }
 
     const isAmap = state.settings.mapMode === 'amap'
+    const auth = amapAuth.value
     let { lng, lat } = partial
     let address = addrCheck.value
-    if ((autoGeocode || !Number.isFinite(lng) || !Number.isFinite(lat)) && !isLosSantosCity(stop.name, day.waypoints) && state.settings.amapKey.trim()) {
-      const poi = await (await loadAmap()).searchAmapPoi(nameCheck.value, stop.name, state.settings.amapKey, state.settings.amapSecurityCode, stop.scope).catch(() => null)
+    if ((autoGeocode || !Number.isFinite(lng) || !Number.isFinite(lat)) && !isLosSantosCity(stop.name, day.waypoints) && auth.mode !== 'none') {
+      const poi = await (await loadAmap()).searchAmapPoi(nameCheck.value, stop.name, auth.key, auth.securityCode, stop.scope, auth.serviceHost).catch(() => null)
       if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = sanitizeField(poi.address, 'waypointAddress') }
     }
     if (isAmap) {
@@ -541,6 +574,7 @@ export function useTripStore() {
       day.waypoints = [...res.optimized]
       day.routeDrawn = true
       state.replayTick++
+      if (showOnboarding.value && state.onboardingStep === 0) state.onboardingStep = 1
       const changed = before !== day.waypoints.map(w => w.id).join(',')
       const msg = changed
         ? (res.afterKm < res.beforeKm ? `已为你优化并绘制路线，总路程 ${res.beforeKm} km → ${res.afterKm} km` : `已为你重新安排顺路顺序并绘制路线，总路程 ${res.afterKm} km`)
@@ -590,13 +624,14 @@ export function useTripStore() {
     const explicit = parseRes.explicitCoordWpIds
     const missing = allWithStop.filter(({ wp }) => !explicit.has(wp.id))
 
+    const auth = amapAuth.value
     if (state.settings.mapMode === 'amap') {
       const chk = validateTripStaticForAmap(parsed, explicit)
       if (!chk.ok) { showToast(chk.reason); return { ok: false, error: chk.reason } }
       if (missing.length) {
         const { searchAmapPoi } = await loadAmap(), bad: string[] = []
         await Promise.all(missing.map(async ({ stop, wp }) => {
-          const poi = await searchAmapPoi(wp.name, stop.name, state.settings.amapKey, state.settings.amapSecurityCode, stop.scope).catch(() => null)
+          const poi = await searchAmapPoi(wp.name, stop.name, auth.key, auth.securityCode, stop.scope, auth.serviceHost).catch(() => null)
           if (poi && isAmapValidCoord(poi.lng, poi.lat)) { wp.lng = poi.lng; wp.lat = poi.lat; if (!wp.address) wp.address = sanitizeField(poi.address, 'waypointAddress') } else bad.push(wp.name)
         }))
         if (bad.length) {
@@ -604,12 +639,12 @@ export function useTripStore() {
           showToast(`已拦截 ${bad.length} 个未识别地点`); return { ok: false, error }
         }
       }
-    } else if (state.settings.amapKey.trim() && missing.length) {
+    } else if (auth.mode !== 'none' && missing.length) {
       const needGeocode = missing.filter(({ stop }) => !isLosSantosCity(stop.name, stop.days.flatMap(d => d.waypoints)))
       if (needGeocode.length) {
         loadAmap().then(({ searchAmapPoi }) =>
           Promise.all(needGeocode.map(async ({ stop, wp }) => {
-            const poi = await searchAmapPoi(wp.name, stop.name, state.settings.amapKey, state.settings.amapSecurityCode, stop.scope).catch(() => null)
+            const poi = await searchAmapPoi(wp.name, stop.name, auth.key, auth.securityCode, stop.scope, auth.serviceHost).catch(() => null)
             if (poi) { wp.lng = poi.lng; wp.lat = poi.lat; if (!wp.address) wp.address = sanitizeField(poi.address, 'waypointAddress') }
           })).then(() => { state.replayTick++; showToast(`已通过高德 POI 补全 ${needGeocode.length} 个地点坐标`) })
         )
@@ -669,9 +704,11 @@ export function useTripStore() {
   }
 
   return {
-    state, activeStop, activeStopDays, activeDay, activeCity, activeTitle, activeScope, activeCenter, lastStopLastDate,
+    state, amapAuth, hasAmapAvailable, isUsingPublicAmap, showOnboarding,
+    activeStop, activeStopDays, activeDay, activeCity, activeTitle, activeScope, activeCenter, lastStopLastDate,
     activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
     setActiveStop, setActiveDay, toggleTheme, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
+    finishOnboarding, setOnboardingStep, restartOnboarding,
     dismissRouteWarning, toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
     addWaypoint, updateWaypoint, addStop, updateStop, removeStop, createBlankCityTrip, setStopStartDate, addDay, removeDay,
     optimizeCurrentDay, triggerReplay, importMarkdown, resetDemoTrip, sendAiPrompt, showToast

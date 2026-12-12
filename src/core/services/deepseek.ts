@@ -1,4 +1,5 @@
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
+import { resolveAmapAuth } from '../amapGuard'
 import { escapePromptData, isValidGlobalCoord, safeJsonParse, sanitizeField, sanitizeIconKey, sanitizeTimeConstraint, validateApiBaseUrl, validateField } from '../inputGuard'
 import { SECURITY_CONFIG } from '../securityConfig'
 import { searchAmapPoi } from './amap'
@@ -129,14 +130,15 @@ export async function runDeepSeekCopilot(
       if (tc.function.name === 'search_place') {
         const kw = sanitizeField(a.keyword, 'placeSearchQuery')
         const city = sanitizeField(a.city, 'cityName') || ctx.city
-        const poi = kw ? await searchAmapPoi(kw, city, ctx.settings.amapKey, ctx.settings.amapSecurityCode, ctx.scope || 'city').catch(() => null) : null
+        const auth = resolveAmapAuth(ctx.settings.amapKey, ctx.settings.amapSecurityCode)
+        const poi = kw && auth.mode !== 'none' ? await searchAmapPoi(kw, city, auth.key, auth.securityCode, ctx.scope || 'city', auth.serviceHost).catch(() => null) : null
         if (poi) {
           toolLogs.push(`高德 POI 命中：${poi.name} (${poi.lng.toFixed(4)}, ${poi.lat.toFixed(4)})`)
           out = poi
         } else {
           const lng = +(ref.lng + (Math.random() - 0.5) * 0.04).toFixed(4)
           const lat = +(ref.lat + (Math.random() - 0.5) * 0.03).toFixed(4)
-          toolLogs.push(`未配置高德 Key，已生成参考坐标：${kw} (${lng}, ${lat})`)
+          toolLogs.push(`未命中高德 POI，已生成参考坐标：${kw} (${lng}, ${lat})`)
           out = { name: kw, lng, lat, address: `${city}（参考坐标）` }
         }
       } else if (tc.function.name === 'add_waypoint') {

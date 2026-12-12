@@ -52,7 +52,7 @@ const rootRef = ref<HTMLElement | null>(null)
 const keyword = ref(''), searchedKeyword = ref(''), candidates = ref<PoiResult[]>([])
 const panelOpen = ref(false), loading = ref(false), adding = ref(false)
 
-const canSearchPoi = computed(() => !!store.state.settings.amapKey.trim() && !isLosSantosCity(store.activeCity.value, store.activeDay.value?.waypoints || []))
+const canSearchPoi = computed(() => store.hasAmapAvailable.value && !isLosSantosCity(store.activeCity.value, store.activeDay.value?.waypoints || []))
 const regionScopeLabel = computed(() => `${store.activeCity.value} · ${store.activeScope.value === 'province' ? '省级大区' : '地级市'}`)
 const onInput = () => { if (!keyword.value.trim()) { candidates.value = []; panelOpen.value = false } }
 
@@ -65,8 +65,9 @@ async function handleSearch() {
   if (!canSearchPoi.value) return addPlace(q, Number.NaN, Number.NaN, undefined, '手动添加坐标点', true)
   loading.value = true; searchedKeyword.value = q
   try {
+    const auth = store.amapAuth.value
     const { searchAmapPoiCandidates } = await import('@/core/services/amap')
-    candidates.value = await searchAmapPoiCandidates(q, store.activeCity.value, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value)
+    candidates.value = await searchAmapPoiCandidates(q, store.activeCity.value, auth.key, auth.securityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value, auth.serviceHost)
     panelOpen.value = true
   } catch (err: any) {
     store.showToast(err?.message || '高德地点检索失败'); candidates.value = []; panelOpen.value = true

@@ -4,7 +4,7 @@
       :is="isMobile ? MobileView : DesktopView"
       :picking-label="pickingLabel"
       @open-settings="settingsOpen = true"
-      @open-markdown="markdownOpen = true"
+      @open-markdown="openMarkdown"
       @open-poster="posterOpen = true"
       @open-icon-picker="id => (iconPickerTargetId = id)"
       @open-add-waypoint="openForm(null)"
@@ -12,6 +12,14 @@
       @open-city-switch="openCitySwitch"
       @pick-coord="onMapPicked"
       @cancel-pick="onCancelMapPick"
+    />
+
+    <OnboardingGuideBar
+      v-if="store.showOnboarding.value"
+      @open-city-switch="openCitySwitch('add')"
+      @open-add-waypoint="openForm(null)"
+      @open-markdown="openMarkdown"
+      @enter-real-map="enterRealMap"
     />
 
     <SettingsModal v-if="settingsOpen" @close="settingsOpen = false" @open-icons="settingsOpen = false; iconsOpen = true" />
@@ -56,6 +64,7 @@ const PosterModal = defineAsyncComponent(() => import('@/components/glass/Poster
 const IconPickerModal = defineAsyncComponent(() => import('@/components/glass/IconPickerModal.vue'))
 const WaypointFormModal = defineAsyncComponent(() => import('@/components/glass/WaypointFormModal.vue'))
 const CitySwitchModal = defineAsyncComponent(() => import('@/components/glass/CitySwitchModal.vue'))
+const OnboardingGuideBar = defineAsyncComponent(() => import('@/components/glass/OnboardingGuideBar.vue'))
 
 const store = useTripStore()
 const { isMobile } = useViewport(860)
@@ -75,8 +84,29 @@ const iconPickerCurrentKey = computed(() => findWp(iconPickerTargetId.value)?.ic
 function openCitySwitch(mode: 'add' | 'edit' = 'add') {
   citySwitchMode.value = mode
   citySwitchOpen.value = true
+  if (store.showOnboarding.value && store.state.onboardingStep === 1) store.setOnboardingStep(2)
 }
-function openForm(id: string | null) { editingWaypointId.value = id; formDraftState.value = null; waypointFormOpen.value = true }
+function openForm(id: string | null) {
+  editingWaypointId.value = id
+  formDraftState.value = null
+  waypointFormOpen.value = true
+  if (store.showOnboarding.value && store.state.onboardingStep === 1) store.setOnboardingStep(2)
+}
+function openMarkdown() {
+  markdownOpen.value = true
+  if (store.showOnboarding.value && store.state.onboardingStep === 2) store.setOnboardingStep(3)
+}
+function enterRealMap(target: 'city' | 'markdown' | 'skip') {
+  store.finishOnboarding(target === 'skip' ? 'skipped' : 'done')
+  if (!store.hasAmapAvailable.value) {
+    settingsOpen.value = true
+    store.showToast('请先在设置中填入高德 Key，保存后即可启用真实城市地图')
+    return
+  }
+  if (!store.setMapMode('amap')) return
+  if (target === 'city') openCitySwitch('add')
+  else if (target === 'markdown') markdownOpen.value = true
+}
 function closeWaypointForm() { waypointFormOpen.value = false; editingWaypointId.value = null; formDraftState.value = null }
 function onStartMapPick(draft: WaypointFormDraft) { pickingContext.value = { waypointId: editingWaypointId.value, draft }; waypointFormOpen.value = false }
 function onMapPicked(p: { lng: number; lat: number; address?: string }) {

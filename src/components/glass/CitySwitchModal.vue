@@ -254,9 +254,20 @@ async function searchCities() {
     if (mapScope.value === 'province') {
       list = searchProvincePresets(q, SECURITY_CONFIG.limits.maxCityCandidates)
         .map(p => ({ name: p.name, province: p.fullName, city: p.name, district: '', fullPath: `${p.fullName} · 省级大区`, lng: p.lng, lat: p.lat }))
-    } else if (store.state.settings.amapKey.trim()) {
-      const { searchAmapCityCandidates } = await import('@/core/services/amap')
-      list = await searchAmapCityCandidates(q, store.state.settings.amapKey, store.state.settings.amapSecurityCode, SECURITY_CONFIG.limits.maxCityCandidates)
+    } else if (store.hasAmapAvailable.value) {
+      const { isAmapQuotaError, searchAmapCityCandidates } = await import('@/core/services/amap')
+      const auth = store.amapAuth.value
+      try {
+        list = await searchAmapCityCandidates(q, auth.key, auth.securityCode, SECURITY_CONFIG.limits.maxCityCandidates, auth.serviceHost)
+      } catch (err) {
+        if (isAmapQuotaError(err)) {
+          store.showToast('当前体验检索额度已用完，已切换内置城市库；可在设置填入个人高德 Key')
+          list = searchCityPresets(q, SECURITY_CONFIG.limits.maxCityCandidates)
+            .map(c => ({ name: c.city, province: c.province, city: c.city, district: '', fullPath: c.province === c.city ? c.city : `${c.province} · ${c.city}`, lng: c.lng, lat: c.lat }))
+        } else {
+          throw err
+        }
+      }
     } else {
       list = searchCityPresets(q, SECURITY_CONFIG.limits.maxCityCandidates)
         .map(c => ({ name: c.city, province: c.province, city: c.city, district: '', fullPath: c.province === c.city ? c.city : `${c.province} · ${c.city}`, lng: c.lng, lat: c.lat }))

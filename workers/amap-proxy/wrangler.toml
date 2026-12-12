@@ -1,0 +1,7 @@
+name = "roadbook-amap-proxy"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGINS = ""
+DAILY_SEARCH_LIMIT = "30"

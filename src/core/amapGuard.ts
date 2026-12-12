@@ -3,6 +3,32 @@ import { sanitizeField, sliceChars } from './inputGuard'
 import { SECURITY_CONFIG } from './securityConfig'
 import type { MapScope, RegionStop, Trip, Waypoint } from './types'
 
+export interface AmapAuthConfig {
+  mode: 'byok' | 'proxy' | 'none'
+  key: string
+  securityCode: string
+  serviceHost: string
+}
+
+export function getPublicAmapConfig(): { key: string; serviceHost: string } {
+  const env = import.meta.env
+  const key = String(env?.VITE_AMAP_PUBLIC_KEY || '').trim()
+  const serviceHost = String(env?.VITE_AMAP_SERVICE_HOST || '').trim().replace(/\/+$/, '')
+  return { key, serviceHost }
+}
+
+export function resolveAmapAuth(userKey = '', userSecurityCode = ''): AmapAuthConfig {
+  const k = userKey.trim()
+  if (k) {
+    return { mode: 'byok', key: k, securityCode: userSecurityCode.trim(), serviceHost: '' }
+  }
+  const pub = getPublicAmapConfig()
+  if (pub.key && pub.serviceHost) {
+    return { mode: 'proxy', key: pub.key, securityCode: '', serviceHost: pub.serviceHost }
+  }
+  return { mode: 'none', key: '', securityCode: '', serviceHost: '' }
+}
+
 export const isLosSantosCity = (city: string, wps: Waypoint[]) => {
   const c = (city || '').trim()
   const isLsName = c.includes('洛圣都') || c.toLowerCase().includes('los santos')

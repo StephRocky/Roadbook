@@ -1,16 +1,43 @@
-import { isAmapValidCoord } from '../amapGuard'
+import { isAmapValidCoord, resolveAmapAuth } from '../amapGuard'
 import { findCityPreset, findProvincePreset, getProvinceBounds, getProvinceCities, type RegionBounds } from '../cityPresets'
 import { sanitizeField, validateField } from '../inputGuard'
 import { SECURITY_CONFIG } from '../securityConfig'
 import type { MapScope } from '../types'
 
 const AMAP_SDK_TIMEOUT_MS = 10_000
+const MAX_SEARCH_CACHE_ENTRIES = 120
 
 let loaderPromise: Promise<any> | null = null
-let loadedKey = ''
-let loadedSec = ''
+let loadedSig = ''
 let scriptEl: HTMLScriptElement | null = null
 const districtBoundsCache = new Map<string, RegionBounds | null>()
+const poiSearchCache = new Map<string, PoiResult[]>()
+const citySearchCache = new Map<string, CityCandidate[]>()
+
+function setBoundedCache<T>(map: Map<string, T>, key: string, value: T) {
+  if (map.size >= MAX_SEARCH_CACHE_ENTRIES) {
+    const firstKey = map.keys().next().value
+    if (firstKey !== undefined) map.delete(firstKey)
+  }
+  map.set(key, value)
+}
+
+export class AmapQuotaError extends Error {
+  readonly code = 'AMAP_QUOTA_LIMITED'
+  constructor(message = '今日免费体验检索额度已用完，可在「设置」填入自己的高德 Key，或直接导入 AI 路书 / 长按地图标点继续') {
+    super(message)
+    this.name = 'AmapQuotaError'
+  }
+}
+
+export function isAmapQuotaError(err: unknown): err is AmapQuotaError {
+  return err instanceof AmapQuotaError || (typeof err === 'object' && err !== null && (err as any).code === 'AMAP_QUOTA_LIMITED')
+}
+
+function isQuotaLimitResponse(res: unknown): boolean {
+  const text = typeof res === 'string' ? res : JSON.stringify(res || '')
+  return /OVER_LIMIT|CUQPS|QUOTA|429|TOO_MANY_REQUESTS|LIMIT_EXCEEDED/i.test(text)
+}
 
 export interface PoiResult {
   name: string
@@ -34,28 +61,42 @@ export interface CityCandidate {
 
 export function resetAmapLoader() {
   loaderPromise = null
-  loadedKey = ''
-  loadedSec = ''
+  loadedSig = ''
   scriptEl?.remove()
   scriptEl = null
   try { delete (window as any).AMap } catch { /* ignore */ }
 }
 
-export function loadAmapSdk(apiKey: string, securityCode: string): Promise<any> {
-  const keyCheck = validateField(apiKey, 'amapKey', { required: true })
+export function loadAmapSdk(apiKey: string, securityCode = '', explicitServiceHost = ''): Promise<any> {
+  const auth = explicitServiceHost
+    ? { mode: 'proxy' as const, key: apiKey.trim(), securityCode: '', serviceHost: explicitServiceHost.trim().replace(/\/+$/, '') }
+    : resolveAmapAuth(apiKey, securityCode)
+
+  if (auth.mode === 'none') {
+    return Promise.reject(new Error('未配置高德地图 Key'))
+  }
+
+  const keyCheck = validateField(auth.key, 'amapKey', { required: true })
   if (!keyCheck.ok) return Promise.reject(new Error(keyCheck.error))
-  const secCheck = validateField(securityCode, 'amapSecurityCode', { required: false })
+  const secCheck = validateField(auth.securityCode, 'amapSecurityCode', { required: false })
   if (!secCheck.ok) return Promise.reject(new Error(secCheck.error))
 
   const key = keyCheck.value
-  const sec = secCheck.value
-  if (loaderPromise && loadedKey === key && loadedSec === sec) return loaderPromise
-  if (loadedKey && (loadedKey !== key || loadedSec !== sec)) resetAmapLoader()
+  const sec = auth.mode === 'byok' ? secCheck.value : ''
+  const host = auth.mode === 'proxy' ? auth.serviceHost : ''
+  const sig = `${auth.mode}|${key}|${sec}|${host}`
 
-  loadedKey = key
-  loadedSec = sec
-  if (sec) window._AMapSecurityConfig = { securityJsCode: sec }
-  else delete window._AMapSecurityConfig
+  if (loaderPromise && loadedSig === sig) return loaderPromise
+  if (loadedSig && loadedSig !== sig) resetAmapLoader()
+
+  loadedSig = sig
+  if (host) {
+    window._AMapSecurityConfig = { serviceHost: host }
+  } else if (sec) {
+    window._AMapSecurityConfig = { securityJsCode: sec }
+  } else {
+    delete window._AMapSecurityConfig
+  }
 
   if (window.AMap) {
     loaderPromise = Promise.resolve(window.AMap)
@@ -100,14 +141,16 @@ export async function getAmapDistrictBounds(
   regionName: string,
   scope: MapScope,
   apiKey: string,
-  securityCode: string
+  securityCode = '',
+  serviceHost = ''
 ): Promise<RegionBounds | null> {
+  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
   const cleanName = regionName.trim().slice(0, SECURITY_CONFIG.fields.cityName.maxLength)
-  if (!apiKey.trim() || !cleanName) return null
+  if (!auth.key || !cleanName) return null
   const cacheKey = `${scope}:${cleanName}`
   if (districtBoundsCache.has(cacheKey)) return districtBoundsCache.get(cacheKey) ?? null
 
-  const AMap = await loadAmapSdk(apiKey, securityCode)
+  const AMap = await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost)
   if (!AMap?.DistrictSearch) return null
 
   const queryName =
@@ -161,7 +204,7 @@ export async function getAmapDistrictBounds(
       resolve(null)
     }
   })
-  districtBoundsCache.set(cacheKey, result)
+  if (result) districtBoundsCache.set(cacheKey, result)
   return result
 }
 
@@ -194,7 +237,6 @@ function matchesRegionPoi(p: any, regionName: string, scope: MapScope): boolean 
   const cityPreset = findCityPreset(regionName)
   const shortName = cityPreset?.name || regionName.replace(/(?:特别行政区|自治州|林区|地区|市|盟|县)$/, '') || regionName
   const fullName = cityPreset?.city || regionName
-  // 如果预设带有明确省份且 POI 返回了 pname，先校验省份一致，避免重名区/市跨省误匹配
   if (cityPreset?.province && pname) {
     const provShort = cityPreset.province.replace(/(?:维吾尔自治区|回族自治区|壮族自治区|特别行政区|自治区|省|市)$/, '')
     if (pname !== cityPreset.province && !pname.includes(provShort) && !cityPreset.province.includes(pname)) {
@@ -226,18 +268,25 @@ export async function searchAmapPoiCandidates(
   keyword: string,
   city: string,
   apiKey: string,
-  securityCode: string,
+  securityCode = '',
   limit: number = SECURITY_CONFIG.limits.maxPoiCandidates,
-  scope: MapScope = 'city'
+  scope: MapScope = 'city',
+  serviceHost = ''
 ): Promise<PoiResult[]> {
+  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
   const kwCheck = validateField(keyword, 'placeSearchQuery', { required: true })
-  if (!apiKey.trim() || !kwCheck.ok) return []
+  if (!auth.key || !kwCheck.ok) return []
   const cleanKw = kwCheck.value
   const cleanRegion = city.trim().slice(0, SECURITY_CONFIG.fields.cityName.maxLength)
-  const AMap = await loadAmapSdk(apiKey, securityCode)
+  const cacheKey = `${scope}|${cleanRegion}|${cleanKw.toLowerCase()}|${limit}`
+  const cached = poiSearchCache.get(cacheKey)
+  if (cached) return cached
+
+  const AMap = await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost)
   const pageSize = Math.max(10, Math.min(25, limit * 3))
 
-  const runRawSearch = (kw: string, searchCity: string, citylimit: boolean) => placeSearch(AMap, { city: searchCity || '全国', pageSize, citylimit, extensions: 'all' }, kw)
+  const runRawSearch = (kw: string, searchCity: string, citylimit: boolean) =>
+    placeSearch(AMap, { city: searchCity || '全国', pageSize, citylimit, extensions: 'all' }, kw)
 
   const collectFiltered = (rawList: any[], applyFilter: boolean, acc: PoiResult[], seen: Set<string>) => {
     for (const p of rawList) {
@@ -269,6 +318,7 @@ export async function searchAmapPoiCandidates(
   if (!hasRegion) {
     const raw = await runRawSearch(cleanKw, '全国', false)
     collectFiltered(raw, false, results, seen)
+    setBoundedCache(poiSearchCache, cacheKey, results)
     return results
   }
 
@@ -283,6 +333,7 @@ export async function searchAmapPoiCandidates(
       const secondRaw = await runRawSearch(scopedKw, '全国', false)
       collectFiltered(secondRaw, true, results, seen)
     }
+    setBoundedCache(poiSearchCache, cacheKey, results)
     return results
   }
 
@@ -294,19 +345,26 @@ export async function searchAmapPoiCandidates(
     const secondRaw = await runRawSearch(cleanKw, cityPreset.name, true)
     collectFiltered(secondRaw, true, results, seen)
   }
+  setBoundedCache(poiSearchCache, cacheKey, results)
   return results
 }
 
 export async function searchAmapCityCandidates(
   keyword: string,
   apiKey: string,
-  securityCode: string,
-  limit: number = SECURITY_CONFIG.limits.maxCityCandidates
+  securityCode = '',
+  limit: number = SECURITY_CONFIG.limits.maxCityCandidates,
+  serviceHost = ''
 ): Promise<CityCandidate[]> {
+  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
   const kwCheck = validateField(keyword, 'cityName', { required: true })
-  if (!apiKey.trim() || !kwCheck.ok) return []
+  if (!auth.key || !kwCheck.ok) return []
   const q = kwCheck.value
-  const AMap = await loadAmapSdk(apiKey, securityCode)
+  const cacheKey = `${q.toLowerCase()}|${limit}`
+  const cached = citySearchCache.get(cacheKey)
+  if (cached) return cached
+
+  const AMap = await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost)
   const queryPlaces = (type?: string) => placeSearch(AMap, { city: '全国', pageSize: 10, extensions: 'all', ...(type ? { type } : {}) }, q)
   let raw = await queryPlaces('190100')
   if (!raw.length) raw = await queryPlaces()
@@ -329,6 +387,7 @@ export async function searchAmapCityCandidates(
     list.push({ name: rawName, province, city, district, fullPath, lng, lat })
     if (list.length >= limit) break
   }
+  setBoundedCache(citySearchCache, cacheKey, list)
   return list
 }
 
@@ -336,20 +395,25 @@ export async function searchAmapPoi(
   keyword: string,
   city: string,
   apiKey: string,
-  securityCode: string,
-  scope: MapScope = 'city'
+  securityCode = '',
+  scope: MapScope = 'city',
+  serviceHost = ''
 ): Promise<PoiResult | null> {
-  const list = await searchAmapPoiCandidates(keyword, city, apiKey, securityCode, 1, scope)
+  const list = await searchAmapPoiCandidates(keyword, city, apiKey, securityCode, 1, scope, serviceHost)
   return list[0] || null
 }
 
 const placeSearch = (AMap: any, opts: Record<string, any>, kw: string) =>
-  new Promise<any[]>((resolve) => {
+  new Promise<any[]>((resolve, reject) => {
     try {
-      new AMap.PlaceSearch(opts).search(kw, (status: string, res: any) =>
-        resolve(status === 'complete' && Array.isArray(res?.poiList?.pois) ? res.poiList.pois : [])
-      )
-    } catch { resolve([]) }
+      new AMap.PlaceSearch(opts).search(kw, (status: string, res: any) => {
+        if (status === 'complete' && Array.isArray(res?.poiList?.pois)) return resolve(res.poiList.pois)
+        if (status === 'error' && isQuotaLimitResponse(res)) return reject(new AmapQuotaError())
+        resolve([])
+      })
+    } catch {
+      resolve([])
+    }
   })
 
 const regeocode = (AMap: any, lng: number, lat: number, radius: number, extensions: 'all' | 'base') =>
@@ -362,10 +426,11 @@ const regeocode = (AMap: any, lng: number, lat: number, radius: number, extensio
   })
 
 export async function reverseGeocodeAmap(
-  lng: number, lat: number, apiKey: string, securityCode: string
+  lng: number, lat: number, apiKey: string, securityCode = '', serviceHost = ''
 ): Promise<{ name: string; address: string } | null> {
-  if (!apiKey.trim() || !isAmapValidCoord(lng, lat)) return null
-  const regeo = await regeocode(await loadAmapSdk(apiKey, securityCode), lng, lat, 500, 'all')
+  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
+  if (!auth.key || !isAmapValidCoord(lng, lat)) return null
+  const regeo = await regeocode(await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost), lng, lat, 500, 'all')
   if (!regeo) return null
   const rawName = regeo.pois?.[0]?.name || regeo.aois?.[0]?.name || regeo.addressComponent?.township || regeo.addressComponent?.district || '地图标点'
   return {
@@ -375,10 +440,11 @@ export async function reverseGeocodeAmap(
 }
 
 export async function reverseGeocodeCity(
-  lng: number, lat: number, apiKey: string, securityCode: string
+  lng: number, lat: number, apiKey: string, securityCode = '', serviceHost = ''
 ): Promise<string | null> {
-  if (!apiKey.trim() || !isAmapValidCoord(lng, lat)) return null
-  const comp = (await regeocode(await loadAmapSdk(apiKey, securityCode), lng, lat, 1000, 'base'))?.addressComponent
+  const auth = serviceHost ? { mode: 'proxy', key: apiKey.trim(), securityCode: '', serviceHost } : resolveAmapAuth(apiKey, securityCode)
+  if (!auth.key || !isAmapValidCoord(lng, lat)) return null
+  const comp = (await regeocode(await loadAmapSdk(auth.key, auth.securityCode, auth.serviceHost), lng, lat, 1000, 'base'))?.addressComponent
   if (!comp) return null
   const raw = (Array.isArray(comp.city) ? comp.city[0] : comp.city) || comp.province || ''
   return sanitizeField(String(raw).replace(/市$/, '').trim(), 'cityName') || null

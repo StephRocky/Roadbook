@@ -127,9 +127,9 @@ export interface SafeInsets { top?: number; right?: number; bottom?: number; lef
 
 const props = withDefaults(defineProps<{
   waypoints: Waypoint[]; selectedWaypointId: string | null; theme: 'dark' | 'light'; mapMode: 'tactical' | 'amap'
-  amapKey: string; amapSecurityCode: string; replayTick: number; cityName?: string; mapScope?: MapScope; routeDrawn?: boolean
+  amapKey: string; amapSecurityCode: string; amapServiceHost?: string; replayTick: number; cityName?: string; mapScope?: MapScope; routeDrawn?: boolean
   cityCenter?: { lng: number; lat: number }; safeInsets?: SafeInsets; pickingLabel?: string | null
-}>(), { cityName: '洛圣都', mapScope: 'city', routeDrawn: false, pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
+}>(), { amapServiceHost: '', cityName: '洛圣都', mapScope: 'city', routeDrawn: false, pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
 
 const emit = defineEmits<{
   (e: 'select-waypoint', id: string | null): void; (e: 'toggle-checkin', id: string): void
@@ -553,7 +553,7 @@ function applyAmapLimit(fitIfEmpty = false) {
   } catch { /* ignore */ }
   if (!regionName || !props.amapKey.trim() || cachedDistrictBounds?.key === key) return
   import('@/core/services/amap')
-    .then(({ getAmapDistrictBounds }) => getAmapDistrictBounds(regionName, scope, props.amapKey, props.amapSecurityCode))
+    .then(({ getAmapDistrictBounds }) => getAmapDistrictBounds(regionName, scope, props.amapKey, props.amapSecurityCode, props.amapServiceHost))
     .then((exact) => {
       if (!exact || seq !== amapLimitSeq || !amapInstance || !window.AMap || effectiveMapMode.value !== 'amap') return
       cachedDistrictBounds = { key, bounds: exact }
@@ -610,11 +610,11 @@ async function initAmap() {
   const seq = ++amapInitSeq
   if (amapRafId !== null) { cancelAnimationFrame(amapRafId); amapRafId = null }
   amapLock = false; amapError.value = ''
-  const sig = `${props.amapKey.trim()}|${props.amapSecurityCode.trim()}`
+  const sig = `${props.amapKey.trim()}|${props.amapSecurityCode.trim()}|${(props.amapServiceHost || '').trim()}`
   if (amapInstance && amapSig && amapSig !== sig) { amapInstance.destroy(); amapInstance = null; amapReady.value = false }
   try {
     const { loadAmapSdk } = await import('@/core/services/amap')
-    const AMap = await loadAmapSdk(props.amapKey, props.amapSecurityCode)
+    const AMap = await loadAmapSdk(props.amapKey, props.amapSecurityCode, props.amapServiceHost)
     if (seq !== amapInitSeq || !amapContainer.value || effectiveMapMode.value !== 'amap') return
     amapSig = sig
     const center = safeAmapCenter()
@@ -636,8 +636,8 @@ async function initAmap() {
   }
 }
 
-watch(() => [props.mapMode, props.amapKey, props.amapSecurityCode, props.cityName], () => { amapFailed.value = false; amapError.value = '' })
-watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode], () => { effectiveMapMode.value === 'amap' ? initAmap() : centerTacticalAt(geoBounds.value.fitScale) }, { flush: 'post' })
+watch(() => [props.mapMode, props.amapKey, props.amapSecurityCode, props.amapServiceHost, props.cityName], () => { amapFailed.value = false; amapError.value = '' })
+watch(() => [effectiveMapMode.value, props.theme, props.amapKey, props.amapSecurityCode, props.amapServiceHost], () => { effectiveMapMode.value === 'amap' ? initAmap() : centerTacticalAt(geoBounds.value.fitScale) }, { flush: 'post' })
 watch(() => [props.cityName, props.mapScope, props.cityCenter?.lng, props.cityCenter?.lat], () => { effectiveMapMode.value === 'amap' && amapReady.value ? (applyAmapLimit(true), fitRouteBounds(true)) : effectiveMapMode.value === 'tactical' && centerTacticalAt(geoBounds.value.fitScale) })
 watch(() => props.waypoints.map(w => `${w.id}:${w.lng}:${w.lat}`).join('|'), (n, p) => {
   const chg = !p || n.split('|')[0] !== p.split('|')[0]
@@ -670,7 +670,7 @@ async function triggerPoint(cx: number, cy: number, isPick: boolean) {
     : unprojTac(sx, sy)
   if (!pt) return
   const { lng, lat } = pt
-  const geo = effectiveMapMode.value === 'amap' && props.amapKey ? await (await import('@/core/services/amap')).reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode).catch(() => null) : null
+  const geo = effectiveMapMode.value === 'amap' && props.amapKey ? await (await import('@/core/services/amap')).reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode, props.amapServiceHost).catch(() => null) : null
   if (isPick) emit('pick-coord', { lng, lat, address: geo?.address || geo?.name })
   else emit('drop-pin', { lng, lat, name: geo?.name, address: geo?.address })
 }
