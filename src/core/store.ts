@@ -314,7 +314,7 @@ export function useTripStore() {
       if (poi) { lng = poi.lng; lat = poi.lat; if (!address) address = sanitizeField(poi.address, 'waypointAddress') }
     }
     if (isAmap) {
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) { showToast(`高德底图未检索到「${nameCheck.value}」，请换个关键词、长按地图标点或编辑选点兜底`); return false }
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) { showToast(`高德底图未检索到「${nameCheck.value}」，请换个关键词重试或通过 Markdown 补充坐标`); return false }
       if (!isAmapValidCoord(lng, lat)) { showToast('高德底图仅支持中国境内合法坐标，已拦截虚拟/越界坐标'); return false }
     } else if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
       const base = day.waypoints[day.waypoints.length - 1] || stop.center || resolveRegionCenter(stop.name, stop.scope)

@@ -175,13 +175,8 @@ import type { PoiResult } from '@/core/services/amap'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, TimeConstraint, TimeSlot, Waypoint } from '@/core/types'
 
-export interface WaypointFormDraft {
-  name: string; iconKey: GtaIconKey; timeType: 'none' | 'hard' | 'soft'; hardTime: string; softSlot: TimeSlot
-  anchor: 'none' | 'start' | 'end'; lngText: string; latText: string; address: string; note: string; checkedIn: boolean
-}
-
-const props = defineProps<{ waypoint?: Waypoint | null; draftState?: WaypointFormDraft | null }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void; (e: 'pick-on-map', draft: WaypointFormDraft): void }>()
+const props = defineProps<{ waypoint?: Waypoint | null }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void }>()
 
 const store = useTripStore()
 const NAME_MAX = SECURITY_CONFIG.fields.waypointName.maxLength
@@ -204,20 +199,20 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => i)
 const ITEM_H = 36
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
-const wp = props.waypoint, d = props.draftState
-const name = ref(d?.name ?? wp?.name ?? '')
-const iconKey = ref<GtaIconKey>(d?.iconKey ?? wp?.iconKey ?? 'landmark')
-const timeType = ref<'none' | 'hard' | 'soft'>(d?.timeType ?? wp?.timeConstraint.type ?? 'none')
-const initHM = (d?.hardTime ?? wp?.timeConstraint.time ?? '09:30').match(/^(\d{1,2}):(\d{2})$/)
+const wp = props.waypoint
+const name = ref(wp?.name ?? '')
+const iconKey = ref<GtaIconKey>(wp?.iconKey ?? 'landmark')
+const timeType = ref<'none' | 'hard' | 'soft'>(wp?.timeConstraint.type ?? 'none')
+const initHM = (wp?.timeConstraint.time ?? '09:30').match(/^(\d{1,2}):(\d{2})$/)
 const hardHour = ref(initHM ? Math.min(23, Math.max(0, +initHM[1])) : 9)
 const hardMin = ref(initHM ? Math.min(59, Math.max(0, +initHM[2])) : 30)
 const hardTime = computed(() => `${pad2(hardHour.value)}:${pad2(hardMin.value)}`)
-const softSlot = ref<TimeSlot>(d?.softSlot ?? wp?.timeConstraint.slot ?? 'afternoon')
-const anchor = ref<'none' | 'start' | 'end'>(d?.anchor ?? (wp?.isStart ? 'start' : wp?.isEnd ? 'end' : 'none'))
-const lngText = ref(d?.lngText ?? (wp ? String(wp.lng) : ''))
-const latText = ref(d?.latText ?? (wp ? String(wp.lat) : ''))
-const address = ref(d?.address ?? wp?.address ?? '')
-const note = ref(d?.note ?? wp?.note ?? '')
+const softSlot = ref<TimeSlot>(wp?.timeConstraint.slot ?? 'afternoon')
+const anchor = ref<'none' | 'start' | 'end'>(wp?.isStart ? 'start' : wp?.isEnd ? 'end' : 'none')
+const lngText = ref(wp ? String(wp.lng) : '')
+const latText = ref(wp ? String(wp.lat) : '')
+const address = ref(wp?.address ?? '')
+const note = ref(wp?.note ?? '')
 const nameLen = computed(() => countChars(name.value))
 const noteLen = computed(() => countChars(note.value))
 const geoLoading = ref(false), submitting = ref(false), candidates = ref<PoiResult[]>([]), syncCandidateName = ref(false)

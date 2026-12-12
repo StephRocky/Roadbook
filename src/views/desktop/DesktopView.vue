@@ -15,14 +15,10 @@
       :route-drawn="!!store.activeDay.value?.routeDrawn"
       :city-center="store.activeCenter.value"
       :safe-insets="desktopSafeInsets"
-      :picking-label="pickingLabel"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
       @toggle-checkin="store.toggleCheckIn"
       @open-icon-picker="id => $emit('open-icon-picker', id)"
       @edit-waypoint="id => $emit('open-edit-waypoint', id)"
-      @drop-pin="handleDropPin"
-      @pick-coord="p => $emit('pick-coord', p)"
-      @cancel-pick="$emit('cancel-pick')"
     />
 
     <header class="top-hud liquid-glass">
@@ -100,7 +96,7 @@
       <TransitionGroup name="wp-move" tag="div" class="waypoint-list">
         <div v-if="!activeWaypoints.length" key="empty-day" class="empty-day-box">
           <div class="empty-title">当前日程还是空白</div>
-          <div class="empty-sub">在下方输入地点名回车快加，或长按右侧地图任意位置直接点亮坐标</div>
+          <div class="empty-sub">在下方输入地点名回车搜索添加，或导入 Markdown 路书</div>
         </div>
         <div v-for="(wp, idx) in activeWaypoints" :key="wp.id" class="wp-card" :class="{ checked: wp.checkedIn, selected: store.state.selectedWaypointId === wp.id }" @click="selectAndFocus(wp.id)">
           <button class="icon-btn" title="点击更换图标" @click.stop="$emit('open-icon-picker', wp.id)">
@@ -160,15 +156,13 @@ const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
 const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
-defineProps<{ pickingLabel?: string | null }>()
 defineEmits<{
   (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
   (e: 'open-city-switch', mode?: 'add' | 'edit'): void
-  (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
 }>()
 
-const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay, handleDropPin } = useTripViewActions()
+const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay } = useTripViewActions()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null), aiOpen = ref(false)
 const dayTabsRef = ref<HTMLElement | null>(null)
 const stopTabsRef = ref<HTMLElement | null>(null)

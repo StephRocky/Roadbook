@@ -24,7 +24,7 @@ function setBoundedCache<T>(map: Map<string, T>, key: string, value: T) {
 
 export class AmapQuotaError extends Error {
   readonly code = 'AMAP_QUOTA_LIMITED'
-  constructor(message = '今日免费体验检索额度已用完，可在「设置」填入自己的高德 Key，或直接导入 AI 路书 / 长按地图标点继续') {
+  constructor(message = '今日免费体验检索额度已用完，可在「设置」填入自己的高德 Key，或直接导入 AI 路书继续') {
     super(message)
     this.name = 'AmapQuotaError'
   }

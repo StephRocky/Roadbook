@@ -15,14 +15,10 @@
       :route-drawn="!!store.activeDay.value?.routeDrawn"
       :city-center="store.activeCenter.value"
       :safe-insets="mapSafeInsets"
-      :picking-label="pickingLabel"
       @select-waypoint="id => (store.state.selectedWaypointId = id)"
       @toggle-checkin="store.toggleCheckIn"
       @open-icon-picker="id => $emit('open-icon-picker', id)"
       @edit-waypoint="id => $emit('open-edit-waypoint', id)"
-      @drop-pin="handleDropPin"
-      @pick-coord="p => $emit('pick-coord', p)"
-      @cancel-pick="$emit('cancel-pick')"
     />
 
     <header class="mobile-top-island liquid-glass">
@@ -93,7 +89,7 @@
 
       <div v-show="currentSheetHeightPx > 120" ref="listScrollRef" class="m-list" @touchstart="onListStart" @touchmove="onListMove" @touchend="onListEnd" @touchcancel="onListEnd">
         <QuickAddPlace placement="down" placeholder="搜索并添加地点…" @added="id => id && mapRef?.focusWaypoint(id)" />
-        <div v-if="!activeWaypoints.length" class="m-empty"><span>暂无地点，搜索或长按地图添加</span></div>
+        <div v-if="!activeWaypoints.length" class="m-empty"><span>暂无地点，输入地点名搜索添加</span></div>
 
         <TransitionGroup v-else name="wp-move" tag="div" class="m-list-items">
           <div
@@ -170,17 +166,15 @@ const MAX_DAYS = SECURITY_CONFIG.limits.maxDaysPerTrip
 const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
 
 const AiChatPanel = defineAsyncComponent(() => import('@/components/glass/AiChatPanel.vue'))
-defineProps<{ pickingLabel?: string | null }>()
 defineEmits<{
   (e: 'open-settings'): void; (e: 'open-markdown'): void; (e: 'open-poster'): void
   (e: 'open-icon-picker', waypointId: string): void; (e: 'open-add-waypoint'): void; (e: 'open-edit-waypoint', waypointId: string): void
   (e: 'open-city-switch', mode?: 'add' | 'edit'): void
-  (e: 'pick-coord', payload: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
 }>()
 
 type Stage = 'collapsed' | 'half' | 'expanded'
 const STAGES: Stage[] = ['collapsed', 'half', 'expanded']
-const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay, handleDropPin } = useTripViewActions()
+const { store, pendingDeleteDay, activeWaypoints, askDeleteDay, confirmDeleteDay } = useTripViewActions()
 const mapRef = ref<InstanceType<typeof TacticalMapCanvas> | null>(null), listScrollRef = ref<HTMLElement | null>(null)
 const pendingDeleteWp = ref<{ id: string; name: string } | null>(null)
 const pendingDeleteStop = ref<{ id: string; name: string; daysCount: number } | null>(null)

@@ -2,7 +2,7 @@
   <div
     ref="stageRef"
     class="map-stage"
-    :class="[theme, { coastal: effectiveMapMode === 'tactical' && cityMap.isCoastal, picking: !!pickingLabel }]"
+    :class="[theme, { coastal: effectiveMapMode === 'tactical' && cityMap.isCoastal }]"
     @wheel.prevent="onWheel"
     @mousedown="onMouseDown"
     @touchstart="onTouchStart"
@@ -50,9 +50,6 @@
       </g>
     </svg>
 
-    <transition name="ripple">
-      <div v-if="dropPinRipple" class="drop-pin-ripple" :style="{ left: `${dropPinRipple.x}px`, top: `${dropPinRipple.y}px` }" />
-    </transition>
     <transition name="fade">
       <div v-if="oneFingerZoomHud" class="one-finger-zoom-hud liquid-glass-elevated mono" :style="{ left: `${oneFingerZoomHud.x}px`, top: `${oneFingerZoomHud.y}px` }">{{ zoomDisplayText }}</div>
     </transition>
@@ -77,16 +74,9 @@
       <span v-if="props.mapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
     </div>
 
-    <div v-if="!waypoints.length && !pickingLabel" class="empty-map-hint liquid-glass" :style="popoverStyle">
-      <span>🗺 {{ cityMap.cityName }}空白画布 · 输入地点名回车快加，或长按地图任意处点亮第一个坐标</span>
+    <div v-if="!waypoints.length" class="empty-map-hint liquid-glass" :style="popoverStyle">
+      <span>🗺 {{ cityMap.cityName }}空白画布 · 输入地点名回车快加，或导入 Markdown 路书</span>
     </div>
-
-    <transition name="pop-mini">
-      <div v-if="pickingLabel" class="picking-banner liquid-glass-elevated" @mousedown.stop @touchstart.stop @click.stop>
-        <span>🎯 正在为「{{ pickingLabel }}」重选坐标 · 点击地图任意位置确认</span>
-        <button type="button" class="liquid-btn sm-pick-cancel" @click="$emit('cancel-pick')">取消</button>
-      </div>
-    </transition>
 
     <transition name="pop">
       <div v-if="selectedWaypoint" class="selected-popover liquid-glass-elevated" :style="popoverStyle" @mousedown.stop @touchstart.stop @dblclick.stop>
@@ -128,14 +118,12 @@ export interface SafeInsets { top?: number; right?: number; bottom?: number; lef
 const props = withDefaults(defineProps<{
   waypoints: Waypoint[]; selectedWaypointId: string | null; theme: 'dark' | 'light'; mapMode: 'tactical' | 'amap'
   amapKey: string; amapSecurityCode: string; amapServiceHost?: string; replayTick: number; cityName?: string; mapScope?: MapScope; routeDrawn?: boolean
-  cityCenter?: { lng: number; lat: number }; safeInsets?: SafeInsets; pickingLabel?: string | null
-}>(), { amapServiceHost: '', cityName: '洛圣都', mapScope: 'city', routeDrawn: false, pickingLabel: null, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
+  cityCenter?: { lng: number; lat: number }; safeInsets?: SafeInsets
+}>(), { amapServiceHost: '', cityName: '洛圣都', mapScope: 'city', routeDrawn: false, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
 
 const emit = defineEmits<{
   (e: 'select-waypoint', id: string | null): void; (e: 'toggle-checkin', id: string): void
   (e: 'open-icon-picker', id: string): void; (e: 'edit-waypoint', id: string): void
-  (e: 'drop-pin', p: { lng: number; lat: number; name?: string; address?: string }): void
-  (e: 'pick-coord', p: { lng: number; lat: number; address?: string }): void; (e: 'cancel-pick'): void
 }>()
 
 const stageRef = ref<HTMLElement | null>(null), mapCanvas = ref<HTMLCanvasElement | null>(null), amapContainer = ref<HTMLElement | null>(null)
@@ -181,7 +169,7 @@ const blipsReady = computed(() => effectiveMapMode.value === 'tactical' || amapR
 let amapInstance: any = null, amapRafId: number | null = null, amapRafUntil = 0, amapLock = false, amapSig = '', amapInitSeq = 0
 let inertiaRafId: number | null = null, drawRafId: number | null = null
 
-const dropPinRipple = ref<{ x: number; y: number } | null>(null), oneFingerZoomHud = ref<{ x: number; y: number } | null>(null)
+const oneFingerZoomHud = ref<{ x: number; y: number } | null>(null)
 const visibleCount = ref(props.waypoints.length), isReplaying = ref(false)
 let replayTimers: number[] = []
 const haptic = (p: number | number[] = 12) => { try { navigator?.vibrate?.(p) } catch {} }
@@ -479,12 +467,6 @@ function projTac(lng: number, lat: number) {
   const r = cam.rot * 0.0174533, c = Math.cos(r), s = Math.sin(r)
   return { x: cx + cam.tx + dx * c - dy * s, y: cy + cam.ty + dx * s + dy * c }
 }
-function unprojTac(sx: number, sy: number) {
-  const b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, rx = sx - cx - cam.tx, ry = sy - cy - cam.ty
-  const r = -cam.rot * 0.0174533, c = Math.cos(r), s = Math.sin(r)
-  const bx = cx + (rx * c - ry * s) / cam.s, by = cy + (rx * s + ry * c) / cam.s
-  return { lng: +(b.cLng + (bx - b.ox) / (b.cosLat * b.pxPerDeg)).toFixed(5), lat: +(b.cLat - (by - b.oy) / b.pxPerDeg).toFixed(5) }
-}
 
 function kickAmap(ms = 360) {
   amapRafUntil = Math.max(amapRafUntil, performance.now() + ms)
@@ -657,29 +639,13 @@ function startInertia(vx: number, vy: number) {
   inertiaRafId = requestAnimationFrame(step)
 }
 
-let lpTimer: number | null = null
-const clearLP = () => { if (lpTimer !== null) { clearTimeout(lpTimer); lpTimer = null } }
 const refreshRect = () => { if (stageRef.value) { const r = stageRef.value.getBoundingClientRect(); stageRect = { left: r.left, top: r.top } } }
-async function triggerPoint(cx: number, cy: number, isPick: boolean) {
-  if (!stageRef.value || (!isPick && props.pickingLabel)) return
-  refreshRect()
-  const sx = cx - stageRect.left, sy = cy - stageRect.top
-  haptic(isPick ? [14, 24] : [16, 30, 12]); dropPinRipple.value = { x: sx, y: sy }; setTimeout(() => { dropPinRipple.value = null }, 680)
-  const pt = effectiveMapMode.value === 'amap' && amapInstance && window.AMap
-    ? (() => { try { const g = amapInstance.containerToLngLat(new window.AMap.Pixel(sx, sy)); return g && Number.isFinite(g.lng) && Number.isFinite(g.lat) ? { lng: +g.lng.toFixed(5), lat: +g.lat.toFixed(5) } : null } catch { return null } })()
-    : unprojTac(sx, sy)
-  if (!pt) return
-  const { lng, lat } = pt
-  const geo = effectiveMapMode.value === 'amap' && props.amapKey ? await (await import('@/core/services/amap')).reverseGeocodeAmap(lng, lat, props.amapKey, props.amapSecurityCode, props.amapServiceHost).catch(() => null) : null
-  if (isPick) emit('pick-coord', { lng, lat, address: geo?.address || geo?.name })
-  else emit('drop-pin', { lng, lat, name: geo?.name, address: geo?.address })
-}
 
 let bTimer: number | null = null, bFired = false, bStart = { x: 0, y: 0 }
 const clearBlipLP = () => { if (bTimer !== null) { clearTimeout(bTimer); bTimer = null } }
-function onBlipTouchStart(e: TouchEvent, id: string) { if (props.pickingLabel || e.touches.length !== 1) return clearBlipLP(); clearLP(); bFired = false; bStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }; bTimer = window.setTimeout(() => { bFired = true; haptic(18); emit('open-icon-picker', id) }, 460) }
+function onBlipTouchStart(e: TouchEvent, id: string) { if (e.touches.length !== 1) return clearBlipLP(); bFired = false; bStart = { x: e.touches[0].clientX, y: e.touches[0].clientY }; bTimer = window.setTimeout(() => { bFired = true; haptic(18); emit('open-icon-picker', id) }, 460) }
 const onBlipTouchMove = (e: TouchEvent) => { if (bTimer && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - bStart.x, e.touches[0].clientY - bStart.y) > 10) clearBlipLP() }
-const onBlipClick = (id: string) => { if (props.pickingLabel) return; if (bFired) { bFired = false; return } emit('select-waypoint', id) }
+const onBlipClick = (id: string) => { if (bFired) { bFired = false; return } emit('select-waypoint', id) }
 
 function onWheel(e: WheelEvent) {
   if (effectiveMapMode.value === 'amap') return kickAmap(320)
@@ -689,19 +655,16 @@ function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
   refreshRect()
   const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node')
-  if (!onBlip && !props.pickingLabel) { clearLP(); lpTimer = window.setTimeout(() => triggerPoint(e.clientX, e.clientY, false), 560) }
-  const tac = effectiveMapMode.value === 'tactical' && (!onBlip || !!props.pickingLabel)
+  const tac = effectiveMapMode.value === 'tactical' && !onBlip
   if (tac) stopInertia()
   let lx = e.clientX, ly = e.clientY, vx = 0, vy = 0
   const mv = (ev: MouseEvent) => {
-    if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) clearLP()
     if (!tac) return
     const dx = ev.clientX - lx, dy = ev.clientY - ly
     cam.tx += dx; cam.ty += dy; clampPan(); scheduleDraw(); vx = dx; vy = dy; lx = ev.clientX; ly = ev.clientY
   }
-  const up = (ev: MouseEvent) => {
-    clearLP(); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up)
-    if (props.pickingLabel && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) <= 5) { triggerPoint(ev.clientX, ev.clientY, true); return }
+  const up = () => {
+    window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up)
     if (tac && Math.hypot(vx, vy) > 2) startInertia(vx, vy)
   }
   window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up)
@@ -716,18 +679,17 @@ const tMetrics = (t0: Touch, t1: Touch) => {
 }
 
 function onTouchStart(e: TouchEvent) {
-  clearLP(); stopInertia(); refreshRect()
+  stopInertia(); refreshRect()
   const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node'), now = performance.now()
   if (e.touches.length === 1) {
     const t = e.touches[0]
     tStart = { x: t.clientX, y: t.clientY }; dragL = { ...tStart }; dragV = { vx: 0, vy: 0 }; twoTap = false; pinch = null
-    if (!props.pickingLabel && !onBlip && now - lastTap.t < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 38) {
+    if (!onBlip && now - lastTap.t < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 38) {
       dblArmed = true; ofZoom = false; ofY = t.clientY; ofAnc = { x: t.clientX - stageRect.left, y: t.clientY - stageRect.top }
       ofZ = amapInstance ? amapInstance.getZoom() : 12.5; ofS = cam.s; return
     }
     dblArmed = false; ofZoom = false
-    if (!onBlip && !props.pickingLabel) lpTimer = window.setTimeout(() => { dragOn = false; triggerPoint(t.clientX, t.clientY, false) }, 520)
-    if (effectiveMapMode.value === 'tactical' && (!onBlip || props.pickingLabel)) dragOn = true
+    if (effectiveMapMode.value === 'tactical' && !onBlip) dragOn = true
     else if (effectiveMapMode.value === 'amap') { amapLock = true; kickAmap(400) }
   } else if (e.touches.length === 2) {
     dblArmed = false; ofZoom = false; oneFingerZoomHud.value = null; dragOn = false
@@ -740,7 +702,6 @@ function onTouchStart(e: TouchEvent) {
 function onTouchMove(e: TouchEvent) {
   if (e.touches.length === 1) {
     const t = e.touches[0]
-    if (Math.hypot(t.clientX - tStart.x, t.clientY - tStart.y) > 10) clearLP()
     if (dblArmed) {
       const dy = t.clientY - ofY
       if (!ofZoom && Math.abs(dy) > 8) { ofZoom = true; if (effectiveMapMode.value === 'amap' && amapInstance) amapInstance.setStatus({ dragEnable: false }) }
@@ -769,7 +730,7 @@ function onTouchMove(e: TouchEvent) {
   }
 }
 function onTouchEnd(e: TouchEvent) {
-  clearLP(); const now = performance.now()
+  const now = performance.now()
   if (dblArmed && !e.touches.length) {
     if (ofZoom) { ofZoom = false; oneFingerZoomHud.value = null; if (effectiveMapMode.value === 'amap' && amapInstance) { amapInstance.setStatus({ dragEnable: true }); kickAmap(240) } }
     else { haptic(10); if (effectiveMapMode.value === 'amap' && amapInstance && window.AMap) { amapInstance.setZoomAndCenter(Math.min(18, amapInstance.getZoom() + 1.2), amapInstance.containerToLngLat(new window.AMap.Pixel(ofAnc.x, ofAnc.y)), false); kickAmap(520) } else zoomAt(ofAnc.x, ofAnc.y, 1.45) }
@@ -777,9 +738,6 @@ function onTouchEnd(e: TouchEvent) {
   }
   if (twoTap && !e.touches.length) { twoTap = false; if (now - twoT0 < 260) { haptic(10); zoomOut() } }
   if (!e.touches.length) {
-    if (props.pickingLabel && e.changedTouches.length === 1 && Math.hypot(e.changedTouches[0].clientX - tStart.x, e.changedTouches[0].clientY - tStart.y) <= 8) {
-      pinch = null; amapLock = false; dragOn = false; triggerPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY, true); return
-    }
     if (e.changedTouches.length === 1 && Math.hypot(e.changedTouches[0].clientX - tStart.x, e.changedTouches[0].clientY - tStart.y) < 12) lastTap = { t: now, x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY }
     pinch = null; amapLock = false
     if (effectiveMapMode.value === 'tactical' && dragOn) { dragOn = false; if (Math.hypot(dragV.vx, dragV.vy) > 2.2) startInertia(dragV.vx, dragV.vy) }
@@ -803,7 +761,7 @@ onMounted(() => {
   if (effectiveMapMode.value === 'amap') initAmap()
 })
 onBeforeUnmount(() => {
-  clearLP(); clearBlipLP(); stopInertia(); replayTimers.forEach(clearTimeout)
+  clearBlipLP(); stopInertia(); replayTimers.forEach(clearTimeout)
   if (drawRafId !== null) cancelAnimationFrame(drawRafId)
   if (amapRafId !== null) cancelAnimationFrame(amapRafId)
   lodCache.clear(); vigGrad = null; cachedCtx = null; resizeObserver?.disconnect(); amapInstance?.destroy()
@@ -812,12 +770,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .map-stage{position:relative;width:100%;height:100%;overflow:hidden;user-select:none;touch-action:none;-webkit-user-select:none;background:#0C1118;contain:layout style paint}
-.map-stage.picking{cursor:crosshair}
 .map-stage.light{background:#E8EDF3}
 .map-stage.dark.coastal{background:#071320}
 .map-stage.light.coastal{background:#B8DCF2}
-.picking-banner{position:absolute;top:86px;left:50%;transform:translateX(-50%);z-index:26;display:inline-flex;align-items:center;gap:10px;padding:8px 12px 8px 16px;border-radius:999px;font-size:12.5px;font-weight:700;color:var(--text-primary);border:1px solid rgba(168,85,247,.55);max-width:calc(100% - 28px)}
-.sm-pick-cancel{padding:4px 10px;font-size:11.5px}
 .amap-layer,.amap-tactical-veil,.tactical-canvas,.route-overlay-svg{position:absolute;inset:0;width:100%;height:100%}
 .amap-layer,.tactical-canvas{z-index:1;display:block;pointer-events:none}
 .amap-layer{pointer-events:auto}
@@ -829,8 +784,6 @@ onBeforeUnmount(() => {
 .blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .48s cubic-bezier(.22,1,.36,1)}
 .blip-node.visible{opacity:1}
 .pulse-circle{transform-box:fill-box;transform-origin:center;animation:pulse-ring 1.9s cubic-bezier(.22,1,.36,1) infinite}
-.drop-pin-ripple{position:absolute;z-index:12;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2.5px solid #A855F7;background:radial-gradient(circle,rgba(168,85,247,.34),rgba(168,85,247,0));pointer-events:none;animation:drop-ripple .65s cubic-bezier(.22,1,.36,1) forwards}
-@keyframes drop-ripple{0%{transform:scale(.35);opacity:1}100%{transform:scale(1.65);opacity:0}}
 .one-finger-zoom-hud{position:absolute;z-index:15;transform:translate(-50%,-50%);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;color:#E9D5FF;pointer-events:none}
 .map-controls{position:absolute;z-index:10;display:flex;flex-direction:column;align-items:center;gap:8px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
 .ctrl-group{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;width:38px}
