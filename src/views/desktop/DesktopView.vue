@@ -26,7 +26,7 @@
         <div class="brand-tag">
           <span class="brand-dot" /><span class="brand-name">RoadBook</span>
         </div>
-        <div class="stop-tabs-bar">
+        <div class="stop-tabs-bar" data-tour="stop-tabs">
           <button v-if="canScrollStopsLeft" type="button" class="day-scroll-btn" title="向左滚动站点" @click="scrollStopTabs(-160)">‹</button>
           <div ref="stopTabsRef" class="stop-tabs" @scroll="updateStopTabsScroll" @wheel.prevent="onStopTabsWheel">
             <div
@@ -52,6 +52,7 @@
           <button
             v-if="store.state.trip.stops.length < MAX_STOPS"
             class="stop-tab add-stop"
+            data-tour="add-stop"
             title="新增下一个城市/省级站点"
             @click="$emit('open-city-switch', 'add')"
           >+ 添加站点</button>
@@ -63,12 +64,12 @@
           {{ store.checkedCount.value }}/{{ store.totalCount.value }} 已打卡 ·
           {{ store.activeDay.value?.routeDrawn ? `${store.activeDayDistanceKm.value} km` : '未绘线' }}
         </span>
-        <button class="liquid-pill primary" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
+        <button class="liquid-pill primary" data-tour="optimize" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
         <button class="liquid-pill" @click="store.triggerReplay()">▶ 点亮重播</button>
-        <button class="liquid-pill" @click="$emit('open-markdown')">📄 行程导入/导出</button>
+        <button class="liquid-pill" data-tour="markdown" @click="$emit('open-markdown')">📄 行程导入/导出</button>
         <button class="liquid-pill" @click="$emit('open-poster')">🖼 导出海报</button>
         <button class="liquid-pill" @click="aiOpen = !aiOpen">✦ DeepSeek</button>
-        <button class="liquid-pill" @click="$emit('open-settings')">⚙ 设置</button>
+        <button class="liquid-pill" data-tour="settings" @click="$emit('open-settings')">⚙ 设置</button>
       </div>
     </header>
 
@@ -90,7 +91,7 @@
           </div>
         </div>
         <button v-if="canScrollDaysRight" type="button" class="day-scroll-btn" title="向右滚动日程" @click="scrollDayTabs(140)">›</button>
-        <button v-if="store.activeStopDays.value.length < MAX_DAYS" type="button" class="day-tab add-day" title="为当前站点新增一天" @click="handleAddDay">+</button>
+        <button v-if="store.activeStopDays.value.length < MAX_DAYS" type="button" class="day-tab add-day" data-tour="add-day" title="为当前站点新增一天" @click="handleAddDay">+</button>
       </div>
 
       <TransitionGroup name="wp-move" tag="div" class="waypoint-list">
@@ -116,7 +117,7 @@
         </div>
       </TransitionGroup>
 
-      <QuickAddPlace placement="up" placeholder="输入地点名搜索候选并添加，回车检索…" @added="id => id && mapRef?.focusWaypoint(id)" />
+      <QuickAddPlace data-tour="quick-add" placement="up" placeholder="输入地点名搜索候选并添加，回车检索…" @added="id => id && mapRef?.focusWaypoint(id)" />
     </aside>
 
     <transition name="slide-right">

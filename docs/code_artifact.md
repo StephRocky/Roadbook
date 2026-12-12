@@ -60,6 +60,7 @@ src/
 │       ├── IconPickerModal.vue     # 20 枚分类图标选择器弹窗
 │       ├── IconGalleryModal.vue    # 20 枚图标包浏览、模糊搜索、SVG 复制与 JSON 导出弹窗
 │       ├── SettingsModal.vue       # API Key、Base URL、高德密钥、主题与存储模式配置
+│       ├── OnboardingGuideBar.vue  # 强聚焦聚光灯指向引导（锚定真实 DOM 入口与自适应箭头气泡）
 │       └── ConfirmModal.vue        # 通用高风险操作二次确认框
 └── views/
     ├── desktop/DesktopView.vue     # 桌面端视图（左侧悬浮玻璃面板 + 顶部站点/日程胶囊 + 画布控制）

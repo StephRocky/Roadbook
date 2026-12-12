@@ -19,6 +19,7 @@ import {
 import { SECURITY_CONFIG } from './securityConfig'
 import type { ActiveAppMode, AppSettings, ChatMessage, GtaIconKey, MapScope, RegionStop, Trip, Waypoint } from './types'
 
+export const ONBOARDING_STEP_COUNT = 5
 const K_TAC = 'waypoint_gta_trip_v4', K_AMAP = 'waypoint_amap_trip_v2', K_SET = 'waypoint_gta_settings_v1', K_SEC = 'waypoint_gta_secrets_v1', K_ONB = 'roadbook_onboarding_v1'
 const tripKey = (m: 'tactical' | 'amap') => (m === 'amap' ? K_AMAP : K_TAC)
 const loadAmap = () => import('./services/amap')
@@ -195,7 +196,7 @@ export function useTripStore() {
     try { localStorage.setItem(K_ONB, status) } catch {}
   }
   function setOnboardingStep(step: number) {
-    state.onboardingStep = Math.max(0, Math.min(3, step))
+    state.onboardingStep = Math.max(0, Math.min(ONBOARDING_STEP_COUNT - 1, step))
   }
   function restartOnboarding() {
     state.onboardingStatus = 'pending'
@@ -315,6 +316,7 @@ export function useTripStore() {
     day.waypoints.push(wp)
     day.routeDrawn = false
     state.selectedWaypointId = wp.id
+    if (showOnboarding.value && state.onboardingStep === 2) state.onboardingStep = 3
     showToast(`坐标点「${wp.name}」已添加`)
     return true
   }

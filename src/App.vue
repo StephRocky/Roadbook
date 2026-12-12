@@ -13,9 +13,6 @@
 
     <OnboardingGuideBar
       v-if="store.showOnboarding.value"
-      @open-city-switch="openCitySwitch('add')"
-      @open-add-waypoint="openForm(null)"
-      @open-markdown="openMarkdown"
       @enter-real-map="enterRealMap"
     />
 
@@ -82,11 +79,10 @@ function openCitySwitch(mode: 'add' | 'edit' = 'add') {
 function openForm(id: string | null) {
   editingWaypointId.value = id
   waypointFormOpen.value = true
-  if (store.showOnboarding.value && store.state.onboardingStep === 1) store.setOnboardingStep(2)
 }
 function openMarkdown() {
   markdownOpen.value = true
-  if (store.showOnboarding.value && store.state.onboardingStep === 2) store.setOnboardingStep(3)
+  if (store.showOnboarding.value && store.state.onboardingStep === 3) store.setOnboardingStep(4)
 }
 function enterRealMap(target: 'city' | 'markdown' | 'skip') {
   store.finishOnboarding(target === 'skip' ? 'skipped' : 'done')

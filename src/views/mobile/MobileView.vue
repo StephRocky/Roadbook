@@ -22,7 +22,7 @@
     />
 
     <header class="mobile-top-island liquid-glass">
-      <div class="m-day-scroll" @touchstart.stop>
+      <div class="m-day-scroll" data-tour="stop-tabs" @touchstart.stop>
         <div
           v-for="s in store.state.trip.stops"
           :key="s.id"
@@ -47,14 +47,15 @@
           v-if="store.state.trip.stops.length < MAX_STOPS"
           type="button"
           class="m-day-pill add-stop"
+          data-tour="add-stop"
           title="新增站点"
           @click="$emit('open-city-switch', 'add')"
         >+ 站</button>
         <div class="m-top-actions">
           <button class="icon-circle" title="DeepSeek AI" @click="mobileAiOpen = true">✦</button>
-          <button class="icon-circle" title="行程导入/导出" @click="$emit('open-markdown')">📄</button>
+          <button class="icon-circle" data-tour="markdown" title="行程导入/导出" @click="$emit('open-markdown')">📄</button>
           <button class="icon-circle" title="导出海报" @click="$emit('open-poster')">🖼</button>
-          <button class="icon-circle" title="设置" @click="$emit('open-settings')">⚙</button>
+          <button class="icon-circle" data-tour="settings" title="设置" @click="$emit('open-settings')">⚙</button>
         </div>
       </div>
     </header>
@@ -71,7 +72,7 @@
             </div>
           </div>
           <div class="sheet-quick-btns" @click.stop @touchstart.stop>
-            <button class="liquid-pill primary sm" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
+            <button class="liquid-pill primary sm" data-tour="optimize" @click="store.optimizeCurrentDay()">⚡ 优化路线</button>
             <button class="liquid-pill sm" @click="$emit('open-city-switch', 'edit')">编辑</button>
           </div>
         </div>
@@ -84,11 +85,11 @@
             <button v-if="store.activeStopDays.value.length > 1" type="button" class="m-day-del" :title="`删除 Day ${d.dayIndex}`" @click.stop="askDeleteDay(d)">×</button>
           </div>
         </div>
-        <button v-if="store.activeStopDays.value.length < MAX_DAYS" type="button" class="m-day-pill add-day" title="新增一天" @click="store.addDay()">+</button>
+        <button v-if="store.activeStopDays.value.length < MAX_DAYS" type="button" class="m-day-pill add-day" data-tour="add-day" title="新增一天" @click="store.addDay()">+</button>
       </div>
 
       <div v-show="currentSheetHeightPx > 120" ref="listScrollRef" class="m-list" @touchstart="onListStart" @touchmove="onListMove" @touchend="onListEnd" @touchcancel="onListEnd">
-        <QuickAddPlace placement="down" placeholder="搜索并添加地点…" @added="id => id && mapRef?.focusWaypoint(id)" />
+        <QuickAddPlace data-tour="quick-add" placement="down" placeholder="搜索并添加地点…" @added="id => id && mapRef?.focusWaypoint(id)" />
         <div v-if="!activeWaypoints.length" class="m-empty"><span>暂无地点，输入地点名搜索添加</span></div>
 
         <TransitionGroup v-else name="wp-move" tag="div" class="m-list-items">
@@ -154,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import AiChatPanel from '@/components/glass/AiChatPanel.vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
@@ -240,6 +241,16 @@ const closeAiModal = () => { mobileAiOpen.value = false; aiDragY.value = 0; isAi
 const onAiStart = (e: TouchEvent) => { if (e.touches.length === 1) { aiStartY = e.touches[0].clientY; isAiDragging.value = true } }
 const onAiMove = (e: TouchEvent) => { if (e.touches.length === 1 && isAiDragging.value) { const dy = e.touches[0].clientY - aiStartY; if (dy > 0) { e.preventDefault(); aiDragY.value = dy } } }
 const onAiEnd = () => { if (!isAiDragging.value) return; if (aiDragY.value > 88) { haptic(10); closeAiModal() } else { aiDragY.value = 0; isAiDragging.value = false } }
+
+watch(
+  () => [store.showOnboarding.value, store.state.onboardingStep] as const,
+  ([active, step]) => {
+    if (!active) return
+    // 步骤 2 指向抽屉内地点搜索框时半展开，其余步骤收起抽屉避免遮挡地图与顶栏
+    sheetStage.value = step === 2 ? 'half' : 'collapsed'
+  },
+  { immediate: true }
+)
 
 const onResize = () => { viewportH.value = window.innerHeight }
 onMounted(() => window.addEventListener('resize', onResize))
