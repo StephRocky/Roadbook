@@ -4,7 +4,7 @@ compatibility_date = "2026-01-01"
 
 [vars]
 ALLOWED_ORIGINS = "https://roadbook.net.cn,http://localhost:5173"
-DAILY_SEARCH_LIMIT = "30"
+DAILY_SEARCH_LIMIT = "15"
 
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
