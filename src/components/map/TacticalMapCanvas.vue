@@ -253,10 +253,10 @@ const compiledMap = computed(() => {
 type PaintSpec = [string | null, string | null, number?, number[]?]
 const PAL: Record<'dark' | 'light', { ocean: string; bg: string; grid: string; vig: string; frame: string; poly: Record<string, PaintSpec>; road: Record<string, [string, number, number[]?]>; lbl: Record<string, [string, string, string, number]> }> = {
   dark: {
-    ocean: '#071320', bg: '#0C1118', grid: 'rgba(255,255,255,.032)', vig: 'rgba(168,85,247,.08)', frame: 'rgba(168,85,247,.2)',
-    poly: { land: ['#0E151F', 'rgba(56,189,248,.28)', 2], desert: ['rgba(120,96,66,.22)', 'rgba(180,148,104,.18)', 1], beach: ['rgba(217,179,124,.26)', 'rgba(245,208,148,.28)', 1], 'terrain-low': ['rgba(30,41,59,.42)', 'rgba(148,163,184,.14)', 1, [4, 5]], 'terrain-mid': ['rgba(51,65,85,.4)', 'rgba(148,163,184,.2)', 1], 'terrain-high': ['rgba(71,85,105,.44)', 'rgba(203,213,225,.24)', 1], 'terrain-peak': ['rgba(100,116,139,.46)', 'rgba(226,232,240,.3)', 1.1], farm: ['rgba(101,163,13,.15)', 'rgba(163,230,53,.22)', .9], park: ['rgba(16,185,129,.14)', 'rgba(52,211,153,.26)', 1.1], water: ['rgba(14,116,144,.42)', 'rgba(56,189,248,.34)', 1.2], airport: ['rgba(51,65,85,.54)', 'rgba(148,163,184,.34)', 1.2, [5, 3]], pier: ['rgba(120,94,70,.75)', 'rgba(217,179,124,.45)', 1], block: ['rgba(30,41,59,.74)', 'rgba(148,163,184,.18)', .7], 'block-tall': ['rgba(51,65,85,.86)', 'rgba(203,213,225,.3)', .9], helipad: ['rgba(251,191,36,.22)', 'rgba(251,191,36,.72)', 1.1, [3, 2]] },
-    road: { alley: ['rgba(148,163,184,.16)', 1], trail: ['rgba(217,179,124,.36)', 1.4, [4, 4]], street: ['rgba(148,163,184,.26)', 1.8], rail: ['rgba(251,191,36,.28)', 1.8, [6, 6]], runwayA: ['rgba(15,23,42,.85)', 6], runwayB: ['rgba(248,250,252,.65)', 1.2, [5, 5]], artA: ['rgba(7,10,14,.85)', 6.5], artB: ['rgba(148,163,184,.38)', 3.4], ringA: ['rgba(7,10,14,.92)', 9], ringB: ['rgba(203,213,225,.36)', 4.8] },
-    lbl: { district: ['800 13px system-ui,sans-serif', 'rgba(226,232,240,.36)', 'rgba(12,17,24,.75)', 3], road: ['700 9.5px system-ui,sans-serif', 'rgba(203,213,225,.64)', 'rgba(12,17,24,.86)', 2.4], water: ['italic 700 10px system-ui,sans-serif', 'rgba(125,211,252,.74)', 'rgba(12,17,24,.78)', 2.2], park: ['700 9px system-ui,sans-serif', 'rgba(110,231,183,.78)', 'rgba(12,17,24,.78)', 2], poi: ['700 9px system-ui,sans-serif', 'rgba(233,213,255,.82)', 'rgba(12,17,24,.82)', 2.2] }
+    ocean: '#0A1A2B', bg: '#121923', grid: 'rgba(255,255,255,.04)', vig: 'rgba(168,85,247,.07)', frame: 'rgba(168,85,247,.24)',
+    poly: { land: ['#161F2D', 'rgba(56,189,248,.34)', 2], desert: ['rgba(136,110,76,.26)', 'rgba(196,164,118,.22)', 1], beach: ['rgba(224,188,136,.3)', 'rgba(245,208,148,.32)', 1], 'terrain-low': ['rgba(36,49,69,.48)', 'rgba(148,163,184,.18)', 1, [4, 5]], 'terrain-mid': ['rgba(58,74,96,.46)', 'rgba(148,163,184,.24)', 1], 'terrain-high': ['rgba(78,94,116,.48)', 'rgba(203,213,225,.28)', 1], 'terrain-peak': ['rgba(108,124,148,.5)', 'rgba(226,232,240,.34)', 1.1], farm: ['rgba(101,163,13,.18)', 'rgba(163,230,53,.26)', .9], park: ['rgba(16,185,129,.18)', 'rgba(52,211,153,.32)', 1.1], water: ['rgba(14,132,164,.48)', 'rgba(56,189,248,.4)', 1.2], airport: ['rgba(62,78,100,.58)', 'rgba(148,163,184,.38)', 1.2, [5, 3]], pier: ['rgba(136,108,82,.78)', 'rgba(217,179,124,.5)', 1], block: ['rgba(38,51,72,.78)', 'rgba(148,163,184,.24)', .7], 'block-tall': ['rgba(62,78,102,.88)', 'rgba(203,213,225,.36)', .9], helipad: ['rgba(251,191,36,.26)', 'rgba(251,191,36,.76)', 1.1, [3, 2]] },
+    road: { alley: ['rgba(148,163,184,.24)', 1], trail: ['rgba(217,179,124,.44)', 1.4, [4, 4]], street: ['rgba(165,180,200,.42)', 1.8], rail: ['rgba(251,191,36,.38)', 1.8, [6, 6]], runwayA: ['rgba(15,23,42,.85)', 6], runwayB: ['rgba(248,250,252,.72)', 1.2, [5, 5]], artA: ['rgba(7,10,14,.85)', 6.5], artB: ['rgba(186,200,218,.56)', 3.4], ringA: ['rgba(7,10,14,.92)', 9], ringB: ['rgba(226,232,240,.54)', 4.8] },
+    lbl: { district: ['800 13px system-ui,sans-serif', 'rgba(226,232,240,.64)', 'rgba(12,17,24,.78)', 3], road: ['700 9.5px system-ui,sans-serif', 'rgba(215,225,238,.8)', 'rgba(12,17,24,.86)', 2.4], water: ['italic 700 10px system-ui,sans-serif', 'rgba(125,211,252,.86)', 'rgba(12,17,24,.78)', 2.2], park: ['700 9px system-ui,sans-serif', 'rgba(110,231,183,.86)', 'rgba(12,17,24,.78)', 2], poi: ['700 9px system-ui,sans-serif', 'rgba(233,213,255,.9)', 'rgba(12,17,24,.82)', 2.2] }
   },
   light: {
     ocean: '#B8DCF2', bg: '#E8EDF3', grid: 'rgba(15,23,42,.042)', vig: 'rgba(168,85,247,.05)', frame: 'rgba(124,58,237,.22)',
@@ -600,7 +600,9 @@ async function initAmap() {
     if (seq !== amapInitSeq || !amapContainer.value || effectiveMapMode.value !== 'amap') return
     amapSig = sig
     const center = safeAmapCenter()
-    const style = props.theme === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal', features = props.theme === 'dark' ? ['bg', 'road', 'building'] : ['bg', 'road', 'building', 'point']
+    // 中和双主题信息密度：深色改用「雅士灰」并恢复地标标注，浅色改用克制的「远山黛」去除杂乱商业图标
+    const style = props.theme === 'dark' ? 'amap://styles/grey' : 'amap://styles/whitesmoke'
+    const features = ['bg', 'road', 'building', 'point']
     if (!amapInstance) {
       amapInstance = new AMap.Map(amapContainer.value, { zoom: props.mapScope === 'province' ? 6 : 12.5, zooms: [4, 18], center, mapStyle: style, features, showLabel: true, buildingAnimation: false, viewMode: '2D', rotateEnable: true, touchZoom: true, touchZoomCenter: 0, dragEnable: true, doubleClickZoom: true, animateEnable: true })
       const onS = () => { amapLock = true; kickAmap(500) }, onM = () => { scheduleDraw(); kickAmap(220) }, onE = () => { amapLock = false; kickAmap(180) }
@@ -776,10 +778,10 @@ onBeforeUnmount(() => {
 .amap-layer,.amap-tactical-veil,.tactical-canvas,.route-overlay-svg{position:absolute;inset:0;width:100%;height:100%}
 .amap-layer,.tactical-canvas{z-index:1;display:block;pointer-events:none}
 .amap-layer{pointer-events:auto}
-.map-stage.dark .amap-layer{filter:grayscale(.42) contrast(1.24) brightness(.84) saturate(.78) hue-rotate(8deg)}
-.map-stage.light .amap-layer{filter:saturate(.82) contrast(1.06)}
-.amap-tactical-veil{z-index:1;pointer-events:none;background-image:linear-gradient(to right,rgba(148,163,184,.045) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,.045) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.06) 0%,rgba(7,12,20,.36) 100%);background-size:64px 64px,64px 64px,100% 100%}
-.map-stage.light .amap-tactical-veil{background-image:linear-gradient(to right,rgba(15,23,42,.03) 1px,transparent 1px),linear-gradient(to bottom,rgba(15,23,42,.03) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.03) 0%,rgba(15,23,42,.08) 100%)}
+.map-stage.dark .amap-layer{filter:brightness(1.08) contrast(1.08) saturate(.94)}
+.map-stage.light .amap-layer{filter:contrast(1.04) saturate(.92)}
+.amap-tactical-veil{z-index:1;pointer-events:none;background-image:linear-gradient(to right,rgba(148,163,184,.035) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,.035) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.035) 0%,rgba(7,12,20,.08) 100%);background-size:64px 64px,64px 64px,100% 100%}
+.map-stage.light .amap-tactical-veil{background-image:linear-gradient(to right,rgba(15,23,42,.025) 1px,transparent 1px),linear-gradient(to bottom,rgba(15,23,42,.025) 1px,transparent 1px),radial-gradient(circle at 50% 50%,rgba(168,85,247,.025) 0%,rgba(15,23,42,.06) 100%)}
 .route-overlay-svg{z-index:2;pointer-events:none}
 .blip-node{pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .48s cubic-bezier(.22,1,.36,1)}
 .blip-node.visible{opacity:1}
