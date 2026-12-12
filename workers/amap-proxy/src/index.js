@@ -166,12 +166,18 @@ export default {
     }
 
     const upstreamUrl = resolveUpstreamUrl(subPath, url.searchParams, securityCode)
+    const upstreamHeaders = {
+      Accept: request.headers.get('Accept') || '*/*',
+      'User-Agent': request.headers.get('User-Agent') || 'RoadBook-Amap-Proxy/1.0'
+    }
+    const reqOrigin = request.headers.get('Origin') || ''
+    const reqReferer = request.headers.get('Referer') || (reqOrigin ? `${reqOrigin.replace(/\/+$/, '')}/` : '')
+    if (reqReferer) upstreamHeaders.Referer = reqReferer
+    if (reqOrigin) upstreamHeaders.Origin = reqOrigin
+
     const upstreamRes = await fetch(upstreamUrl, {
       method: request.method,
-      headers: {
-        Accept: request.headers.get('Accept') || '*/*',
-        'User-Agent': request.headers.get('User-Agent') || 'RoadBook-Amap-Proxy/1.0'
-      },
+      headers: upstreamHeaders,
       body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body
     })
 
