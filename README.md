@@ -2,6 +2,12 @@
 
 旅游路书与多站路线规划工具（Vue 3 + TypeScript + Vite）。打开即用，所有行程与 API 密钥均保存在本地浏览器中。
 
+## 在线体验
+
+- **在线地址**：[https://roadbook.net.cn](https://roadbook.net.cn)
+- **免 Key 快速上手**：首次访问会先在离线演示地图中提供 4 步交互引导（打卡排线 → 站点/日程/地点表单模型 → Markdown & AI Skill 导入 → 切入真实地图），熟悉后可直接一键进入高德真实地图。
+- **公共体验代理与个人 Key**：在线版已接入公共高德体验代理（按 IP 限流，每日 15 次 POI/城市检索，保护公共额度）；如需更高频使用，可在右上角 **「⚙ 设置」** 填入自己的高德 Web 端 Key（优先级高于公共代理，仅保存在本地浏览器）。
+
 ## 核心功能
 
 ### 1. 双模式地图与双端独立视图
@@ -69,5 +75,5 @@ npm run preview:lan
 无需修改环境变量，点击右上角 **「⚙ 设置」** 即可配置并立即生效：
 
 1. **DeepSeek AI 接口（可选）**：支持配置 API Key、自定义 OpenAI 兼容 Base URL（默认 `https://api.deepseek.com`，受 HTTPS 与内网地址防 SSRF 校验保护）及模型名（默认 `deepseek-chat`）。
-2. **高德地图接口（可选）**：填入 Web 端（JS API）Key 与配套安全密钥（`securityJsCode`）后，可开启高德 2.0 详图与真实 POI 搜索。
-3. **视图与密钥安全**：支持深色 / 浅色地图主题、切换 **本地持久（localStorage）** 或 **仅本次会话（sessionStorage）** 存储密钥，以及一键清空已存密钥。
+2. **高德地图接口（可选）**：填入 Web 端（JS API）Key 与配套安全密钥（`securityJsCode`）后，可开启高德 2.0 详图与真实 POI 搜索（优先使用个人 Key；未填写时若部署环境配置了 `VITE_AMAP_PUBLIC_KEY` 与 `VITE_AMAP_SERVICE_HOST`，将自动走公共体验代理，代理部署见 [`workers/README.md`](workers/README.md)）。
+3. **视图与密钥安全**：支持深色 / 浅色地图主题、切换 **本地持久（localStorage）** 或 **仅本次会话（sessionStorage）** 存储密钥、重看演示引导，以及一键清空已存密钥。

@@ -241,7 +241,12 @@ export function useTripStore() {
     state.activeDayId = state.trip.stops[0]?.days[0]?.id || ''
     state.selectedWaypointId = null
     state.replayTick++
-    if (mode === 'amap' && state.trip.id.startsWith('trip_amap_blank_')) locateBlankAmap(true)
+    if (mode === 'amap') {
+      if (state.trip.id.startsWith('trip_amap_blank_')) locateBlankAmap(true)
+      else showToast(amapAuth.value.mode === 'byok' ? '已切换至高德地图（个人 Key）' : '已切换至高德地图（公共体验代理）')
+    } else {
+      showToast('已切换至离线模拟地图')
+    }
     return true
   }
   const toggleMapMode = () => setMapMode(state.settings.mapMode === 'tactical' ? 'amap' : 'tactical')
@@ -250,11 +255,15 @@ export function useTripStore() {
     showToast(state.settings.keyStorageMode === 'session' ? '已切换为「仅本次会话」：关闭标签页后自动清除密钥' : '已切换为「本地持久」：下次打开免重复填写')
   }
   async function clearSensitiveKeys() {
-    state.settings.deepseekApiKey = state.settings.amapKey = state.settings.amapSecurityCode = ''
-    if (!hasAmapAvailable.value) setMapMode('tactical')
     ;(await loadAmap()).resetAmapLoader()
+    state.settings.deepseekApiKey = state.settings.amapKey = state.settings.amapSecurityCode = ''
     try { localStorage.removeItem(K_SEC); sessionStorage.removeItem(K_SEC) } catch {}
-    showToast(hasAmapAvailable.value ? '已清空个人密钥，当前回退至公共体验代理模式' : '已清空所有本地保存的密钥并切回离线模拟地图')
+    if (!hasAmapAvailable.value) {
+      setMapMode('tactical')
+      showToast('已清空所有本地保存的密钥并切回离线模拟地图')
+    } else {
+      showToast('已清空个人密钥，已自动切回公共体验代理')
+    }
   }
 
   function toggleCheckIn(id: string) {

@@ -24,7 +24,7 @@
         <label class="field"><span>高德 Key（可选，填入后优先使用个人额度）</span><input v-model="draft.amapKey" :maxlength="F.amapKey.maxLength" autocomplete="off" class="liquid-input" placeholder="填入高德 Web 端 (JS API) Key" /></label>
         <label class="field"><span>高德安全密钥</span><input v-model="draft.amapSecurityCode" :maxlength="F.amapSecurityCode.maxLength" type="password" autocomplete="off" class="liquid-input" placeholder="填入配套的安全密钥" /></label>
         <div v-if="!draft.amapKey.trim()" class="apply-hint">
-          <span>免费申请个人独享 Key（3 步）：</span>
+          <span>免费申请个人 Key（3 步）：</span>
           <a href="https://lbs.amap.com/" target="_blank" rel="noopener noreferrer">高德开放平台</a>
           <span>→ 控制台创建应用 → 添加「Web 端 (JS API)」即可获得 Key 与安全密钥。</span>
         </div>
@@ -83,13 +83,14 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore(), s = store.state.settings, F = SECURITY_CONFIG.fields
 const draft = reactive({ deepseekApiKey: s.deepseekApiKey, deepseekBaseUrl: s.deepseekBaseUrl, deepseekModel: s.deepseekModel, amapKey: s.amapKey, amapSecurityCode: s.amapSecurityCode })
 const hadAmapKey = !!s.amapKey.trim(), prevAmapSig = `${s.amapKey.trim()}|${s.amapSecurityCode.trim()}`
-const hasPublicProxy = !!getPublicAmapConfig()
+const pubAmap = getPublicAmapConfig()
+const hasPublicProxy = !!(pubAmap.key && pubAmap.serviceHost)
 
 const amapStatusClass = computed(() => (draft.amapKey.trim() ? 'ok' : hasPublicProxy ? 'proxy' : ''))
-const amapStatusText = computed(() => (draft.amapKey.trim() ? '✓ 个人独享 Key' : hasPublicProxy ? '✦ 公共体验代理' : '未配置 Key'))
+const amapStatusText = computed(() => (draft.amapKey.trim() ? '✓ 个人 Key' : hasPublicProxy ? '✦ 公共体验代理' : '未配置 Key'))
 const amapStatusNote = computed(() => {
   if (draft.amapKey.trim()) return s.mapMode === 'amap' ? '正在使用你的个人高德 Key' : '点击「完成」即可切换至个人高德真实地图'
-  if (hasPublicProxy) return '可直接体验真实地图（含每日限额），填入个人 Key 可独享额度'
+  if (hasPublicProxy) return '可直接体验真实地图（含每日限额），填入个人 Key 后不受公共限额影响'
   return '填入高德 Key 并点击「完成」即可启用真实城市地图'
 })
 
@@ -123,7 +124,8 @@ async function handleSave() {
   if (!(await commitDraft())) return
   if (!nextKey && !hasPublicProxy && s.mapMode === 'amap') { store.setMapMode('tactical'); store.showToast('高德 Key 为空，已保存设置并切回模拟地图') }
   else if (!nextKey && hasPublicProxy && hadAmapKey) { store.showToast('已清空个人 Key，当前已回落至公共体验代理') }
-  else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'tactical') { if (store.setMapMode('amap')) store.showToast('已保存高德 Key，已切换至高德地图') }
+  else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'tactical') { if (store.setMapMode('amap')) store.showToast('已保存高德 Key，已切换至高德地图（个人 Key）') }
+  else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'amap') { store.showToast('已保存并切换为个人高德 Key') }
   else store.showToast('设置已保存')
   emit('close')
 }
