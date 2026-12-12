@@ -49,11 +49,17 @@ npm install
 # 启动本地开发服务器
 npm run dev
 
+# 启动开发服务器并允许局域网访问（手机/平板同 Wi-Fi 可直接访问）
+npm run dev:lan
+
 # 类型检查并构建生产静态文件（输出至 dist/ 目录）
 npm run build
 
 # 本地预览生产构建结果
 npm run preview
+
+# 预览生产构建结果并允许局域网访问
+npm run preview:lan
 ```
 
 构建完成后，可直接将 `dist/` 部署至 Cloudflare Pages、Vercel、GitHub Pages 或任意静态托管服务。
