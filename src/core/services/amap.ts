@@ -59,11 +59,13 @@ export interface CityCandidate {
   lat: number
 }
 
-export function resetAmapLoader() {
+export function resetAmapLoader(onlyMode?: 'byok' | 'proxy') {
+  if (onlyMode && !loadedSig.startsWith(onlyMode+'|')) return
   loaderPromise = null
   loadedSig = ''
   scriptEl?.remove()
   scriptEl = null
+  delete window._AMapSecurityConfig
   try { delete (window as any).AMap } catch { /* ignore */ }
 }
 
@@ -115,7 +117,7 @@ export function loadAmapSdk(apiKey: string, securityCode = '', explicitServiceHo
       if (settled) return
       settled = true
       cleanup()
-      resetAmapLoader()
+      if (scriptEl === s) resetAmapLoader()
       reject(new Error(msg))
     }
     timer = window.setTimeout(() => fail('高德地图 SDK 加载超时，已切换至离线模拟底图'), AMAP_SDK_TIMEOUT_MS)
@@ -123,7 +125,8 @@ export function loadAmapSdk(apiKey: string, securityCode = '', explicitServiceHo
       if (settled) return
       settled = true
       cleanup()
-      if (window.AMap) resolve(window.AMap)
+      if (scriptEl !== s) reject(new Error('地图配置已变更'))
+      else if (window.AMap) resolve(window.AMap)
       else { resetAmapLoader(); reject(new Error('高德地图 SDK 初始化失败')) }
     }
     const s = document.createElement('script')
