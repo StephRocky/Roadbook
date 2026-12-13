@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:lan": "vite --host",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node --test tests/browser.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "preview:lan": "vite preview --host"
@@ -15,6 +17,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",
+    "playwright-core": "^1.66.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.3",
     "vue-tsc": "^2.1.10"

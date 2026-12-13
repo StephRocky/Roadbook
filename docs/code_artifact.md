@@ -6,7 +6,7 @@
 
 ### 核心设计原则
 - **零后端与本地优先**：所有行程数据、设置与聊天记录保存在浏览器本地（`localStorage` / 可选 `sessionStorage` 存放 API 密钥），不依赖任何自建服务端。
-- **Headless Core + 双端独立视图**：业务逻辑、安全守卫、路径算法与外部服务全部收口在 `src/core/`，桌面端（`DesktopView`）与移动端（`MobileView`）两套页面视图彻底解耦。
+- **共享行程视图** 由 `TripView.vue` 统一处理桌面和移动端交互，业务逻辑、路径算法与外部服务放在 `src/core/`。
 - **高内聚安全边界**：所有字段长度、业务容量、防 XSS/原型链污染、防 SSRF URL 校验与高德坐标合法性均由 `securityConfig.ts`、`inputGuard.ts` 与 `amapGuard.ts` 集中管控。
 - **性能与体积优先**：零重型 UI/状态库依赖（仅 `vue` 单一运行时依赖），辅以增量 2-opt、LRU/预设索引缓存、Canvas 热路径优化与 Vite 懒加载分包。
 
@@ -21,7 +21,7 @@
 ```text
 src/
 ├── main.ts                         # 应用入口
-├── App.vue                         # 视口路由壳（Desktop / Mobile）与全局弹窗调度
+├── App.vue                         # 共享行程视图与按需加载的弹窗
 ├── styles/
 │   └── liquid-glass.css            # Liquid Glass 玻璃拟态、深浅主题与交互动效样式
 ├── assets/
@@ -42,14 +42,16 @@ src/
 │   ├── demoData.ts                 # 内置「洛圣都48H漫游档案」示例行程数据
 │   ├── geo.ts                      # 球面距离（Haversine）与基础地理计算
 │   ├── useViewport.ts              # 桌面端 / 移动端视口响应式侦测
-│   ├── useTripViewActions.ts       # 双端复用的行程交互动作组合式函数
+│   ├── sound.ts                    # 可选打卡与重播音效
 │   └── services/
 │       ├── amap.ts                 # 高德 JS API 动态加载、POI 候选检索与城市地理编码（带缓存）
 │       └── deepseek.ts             # DeepSeek OpenAI 兼容对话与多轮 Tool Calling 调度器
 ├── components/
+│   ├── Glyph.vue                   # 界面图标
 │   ├── map/
 │   │   ├── TacticalMapCanvas.vue   # 双模式地图画布（高德 2.0 覆盖层 + 离线 Canvas 渲染与动画）
-│   │   └── posterExporter.ts       # 单日竖版卡片 / 多日长图高清 PNG 矢量排版导出引擎
+│   │   ├── posterRoute.ts          # 路线投影、位置标注与路线纹理
+│   │   └── posterExporter.ts       # 单日与多日行程数据及 PNG 排版导出
 │   └── glass/                      # 液态玻璃交互弹窗与面板组件
 │       ├── CitySwitchModal.vue     # 多站切换/新建/删站、市级/省级作用域与日期日历管理
 │       ├── QuickAddPlace.vue       # 快捷搜索添点（支持高德 POI 候选与坐标直填）
@@ -60,11 +62,11 @@ src/
 │       ├── IconPickerModal.vue     # 20 枚分类图标选择器弹窗
 │       ├── IconGalleryModal.vue    # 20 枚图标包浏览、模糊搜索、SVG 复制与 JSON 导出弹窗
 │       ├── SettingsModal.vue       # API Key、Base URL、高德密钥、主题与存储模式配置
-│       ├── OnboardingGuideBar.vue  # 强聚焦聚光灯指向引导（锚定真实 DOM 入口与自适应箭头气泡）
+│       ├── OnboardingGuideBar.vue  # 可收起的五步新手指引
 │       └── ConfirmModal.vue        # 通用高风险操作二次确认框
 └── views/
-    ├── desktop/DesktopView.vue     # 桌面端视图（左侧悬浮玻璃面板 + 顶部站点/日程胶囊 + 画布控制）
-    └── mobile/MobileView.vue       # 移动端视图（全屏画布 + 三段式抽屉 + 手势切日/滑动卡片/长按添点）
+    ├── TripView.vue                # 共享地图、行程面板与移动端抽屉
+    └── trip.css                    # 行程视图响应式样式
 ```
 
 ---
@@ -175,4 +177,4 @@ export interface Trip {
 - **安全防线**：高危 HTML/事件处理器/协议注入拦截、控制字符与 Bidi 欺骗字符净化、JSON 反序列化防原型链污染、外部 API Base URL 强制 HTTPS 与私有/云元数据网段拦截（防 SSRF）、密钥支持 `localStorage` / `sessionStorage` 隔离存储。
 
 ### 4.6 高清路线海报导出（`posterExporter.ts`）
-纯前端 Canvas 2D 排版渲染，无需外部生图 API，支持**单日竖版卡片**与**多日汇总长图**两种画幅，自动绘制平滑蜿蜒路线、20 枚分类矢量图标、计划时段与实际打卡时间戳邮戳，直接导出高清 PNG。
+使用 Canvas 在本地绘制按行程坐标生成的路线主图、行程摘要和地点列表。单日显示各段距离，多日总览在同一投影下按日期分色，并附每天的路线小图。支持当天或本站多日导出，打卡记录和备注摘要可分别控制。并发的预览请求按顺序渲染，仅展示最后一次选择。PNG 通过 Blob URL 在预览和下载之间复用，切换选项或关闭时释放。
