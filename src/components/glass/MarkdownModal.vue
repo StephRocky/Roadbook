@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <DialogSurface @dismiss="$emit('close')">
     <div class="modal-card liquid-glass-elevated">
       <div class="modal-head">
         <h3>行程导入/导出</h3>
@@ -13,14 +13,14 @@
             <button class="liquid-btn accent" @click="downloadSkill">导出 .md</button>
           </div>
         </div>
-        <div class="skill-desc">发给你的AI助手，让它帮你整理行程然后再导入进网页</div>
+        <div class="skill-desc">复制给 AI 助手，生成符合导入格式的行程。</div>
       </div>
 
       <div class="toolbar">
-        <button class="liquid-btn" @click="requestBlankReset">空白模板</button>
-        <button class="liquid-btn" @click="pasteFromClipboard">粘贴</button>
+        <button class="liquid-btn" :disabled="importing" @click="requestBlankReset">空白模板</button>
+        <button class="liquid-btn" :disabled="importing" @click="pasteFromClipboard">粘贴</button>
         <button class="liquid-btn" @click="downloadMd">下载 .md</button>
-        <label class="liquid-btn file-label">上传 .md<input type="file" accept=".md,.txt" hidden @change="onUpload" /></label>
+        <label class="liquid-btn file-label">上传 .md<input type="file" :disabled="importing" accept=".md,.txt" hidden @change="onUpload" /></label>
       </div>
 
       <textarea :value="displayMd" readonly class="liquid-textarea mono md-editor readonly-md" rows="12" spellcheck="false" />
@@ -28,7 +28,7 @@
 
       <div class="footer-row">
         <button class="liquid-btn" @click="$emit('close')">关闭</button>
-        <button class="liquid-pill primary" :disabled="importing || !displayMd.trim()" @click="handleImport">
+        <button class="liquid-pill primary" :disabled="importing || !displayMd.trim()" @click="importText()">
           {{ importing ? '导入中…' : '导入' }}
         </button>
       </div>
@@ -51,16 +51,19 @@
       @confirm="confirmPaste"
       @cancel="pendingPasteMd = null"
     />
-  </div>
+  </DialogSurface>
 </template>
 <script setup lang="ts">
+import DialogSurface from './DialogSurface.vue'
 import { computed, ref } from 'vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import { sanitizeFilename, validateMarkdownPayload, validateUploadFile } from '@/core/inputGuard'
 import { exportTripToMarkdown } from '@/core/markdownParser'
+import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
+const signal = useLifetime()
 const store = useTripStore()
 const syncedMd = computed(() => exportTripToMarkdown(store.state.trip))
 const pastedMd = ref<string | null>(null)
@@ -76,8 +79,10 @@ const downloadMd = () => saveFile(displayMd.value, `${sanitizeFilename(store.act
 
 async function copySkill() {
   const { getAgentSkillMarkdown } = await import('@/core/agentSkillTemplate')
-  await navigator.clipboard?.writeText(getAgentSkillMarkdown())
-  store.showToast('已复制 RoadBook Skill 规范，发给任意 AI 即可按格式生成路书')
+  try {
+    await navigator.clipboard.writeText(getAgentSkillMarkdown())
+    store.showToast('已复制 RoadBook Skill 规范，发给任意 AI 即可按格式生成路书')
+  } catch { store.showToast('无法写入剪贴板，请导出 .md 文件') }
 }
 async function downloadSkill() {
   const { AGENT_SKILL_FILENAME, getAgentSkillMarkdown } = await import('@/core/agentSkillTemplate')
@@ -85,9 +90,12 @@ async function downloadSkill() {
 }
 
 async function pasteFromClipboard() {
+  if (importing.value) return
+  importing.value = true
   importError.value = ''
   try {
     const t = await navigator.clipboard.readText()
+    if (signal.aborted) return
     if (!t.trim()) return store.showToast('剪贴板为空')
     const check = validateMarkdownPayload(t)
     if (!check.ok) { importError.value = check.error; store.showToast(check.error); return }
@@ -98,8 +106,8 @@ async function pasteFromClipboard() {
       store.showToast('已粘贴剪贴板内容，点击下方「导入」生效')
     }
   } catch {
-    store.showToast('浏览器未授权读取剪贴板，请使用「上传 .md」')
-  }
+    if (!signal.aborted) store.showToast('浏览器未授权读取剪贴板，请使用「上传 .md」')
+  } finally { importing.value = false }
 }
 
 function confirmPaste() {
@@ -109,31 +117,33 @@ function confirmPaste() {
   store.showToast('已粘贴剪贴板内容，点击下方「导入」生效')
 }
 
-async function importText(raw: string) {
+async function importText(file?: File) {
   if (importing.value) return
-  importing.value = true; importError.value = ''
+  importing.value = true
+  importError.value = ''
   try {
-    const res = await store.importMarkdown(raw)
-    if (res.ok) { pastedMd.value = null; emit('close') }
+    if (file) pastedMd.value = await file.text()
+    if (signal.aborted) return
+    const res = await store.importMarkdown(displayMd.value, signal)
+    if (signal.aborted) return
+    if (res.ok) emit('close')
     else importError.value = res.error || '导入校验未通过'
+  } catch {
+    if (!signal.aborted) importError.value = '导入失败，请检查文件或网络后重试'
   } finally { importing.value = false }
 }
 
-const handleImport = () => importText(displayMd.value)
-
 function onUpload(e: Event) {
-  const input = e.target as HTMLInputElement, f = input.files?.[0]; if (!f) return
-  importError.value = ''
-  const fileCheck = validateUploadFile(f)
-  if (!fileCheck.ok) {
-    importError.value = fileCheck.error
-    store.showToast(fileCheck.error)
-    input.value = ''
+  const input = e.target as HTMLInputElement, file = input.files?.[0]
+  input.value = ''
+  if (!file || importing.value) return
+  const check = validateUploadFile(file)
+  if (!check.ok) {
+    importError.value = check.error
+    store.showToast(check.error)
     return
   }
-  const r = new FileReader()
-  r.onload = () => { pastedMd.value = String(r.result || ''); importText(pastedMd.value); input.value = '' }
-  r.readAsText(f, 'utf-8')
+  void importText(file)
 }
 
 function requestBlankReset() {
@@ -142,8 +152,14 @@ function requestBlankReset() {
   else executeBlankReset()
 }
 async function executeBlankReset() {
-  confirmBlankOpen.value = false; importError.value = ''; pastedMd.value = null
-  await store.createBlankCityTrip(store.activeCity.value, 1, undefined, undefined, undefined, store.activeScope.value)
+  if (importing.value) return
+  confirmBlankOpen.value = false
+  importError.value = ''
+  importing.value = true
+  try {
+    const ok = await store.createBlankCityTrip(store.activeCity.value, 1, undefined, undefined, undefined, store.activeScope.value, signal)
+    if (ok) pastedMd.value = null
+  } finally { importing.value = false }
 }
 </script>
 <style scoped>
@@ -152,8 +168,8 @@ async function executeBlankReset() {
 .skill-tag{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;background:#A855F7;color:#fff;flex-shrink:0}
 .skill-desc{font-size:12px;line-height:1.45;color:var(--text-secondary)}
 .skill-acts,.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.md-editor{min-height:220px;resize:vertical;line-height:1.55;font-size:12px}
+.md-editor{min-height:min(180px,22dvh);resize:vertical;line-height:1.55;font-size:12px}
 .readonly-md{opacity:.92;cursor:default}
-.import-error{padding:9px 12px;border-radius:12px;background:rgba(244,63,94,.16);border:1px solid rgba(244,63,94,.42);color:#FDA4AF;font-size:12px;line-height:1.5}
+.import-error{padding:9px 12px;border-radius:12px;background:rgba(244,63,94,.16);border:1px solid rgba(244,63,94,.42);color:var(--danger-text);font-size:12px;line-height:1.5}
 .file-label{cursor:pointer}
 </style>

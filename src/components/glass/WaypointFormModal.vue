@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <DialogSurface @dismiss="$emit('close')">
     <form class="modal-card liquid-glass-elevated wp-form-modal" @submit.prevent="handleSubmit">
       <div class="modal-head">
         <div>
@@ -17,7 +17,7 @@
           <div class="name-row">
             <input v-model="name" required autofocus :maxlength="NAME_MAX" class="liquid-input" placeholder="如：沙坡尾艺术西区 / 鼓浪屿三丘田码头" @input="onNameInput" />
             <button v-if="hasAmapKey && !isLosSantos" type="button" class="liquid-btn accent" :disabled="geoLoading || !name.trim()" @click="lookupCoord">
-              {{ geoLoading ? '检索中…' : '🔍 查候选' }}
+              {{ geoLoading ? '检索中…' : '查候选' }}
             </button>
           </div>
         </label>
@@ -158,26 +158,29 @@
       <div class="footer-row">
         <button type="button" class="liquid-btn" @click="$emit('close')">取消</button>
         <button type="submit" class="liquid-pill primary" :disabled="submitting || !name.trim()">
-          {{ submitting ? '保存中…' : isEdit ? '保存修改' : '✦ 添加并点亮地点' }}
+          {{ submitting ? '保存中…' : isEdit ? '保存修改' : '添加地点' }}
         </button>
       </div>
     </form>
-  </div>
+  </DialogSurface>
 </template>
 
 <script setup lang="ts">
+import DialogSurface from './DialogSurface.vue'
 import { computed, nextTick, ref } from 'vue'
 import { inferGtaIcon } from '@/assets/gta-icons/icons'
 import { isLosSantosCity } from '@/core/amapGuard'
 import { countChars, sanitizeField, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { PoiResult } from '@/core/services/amap'
+import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey, TimeConstraint, TimeSlot, Waypoint } from '@/core/types'
 
 const props = defineProps<{ waypoint?: Waypoint | null }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void }>()
 
+const signal = useLifetime()
 const store = useTripStore()
 const NAME_MAX = SECURITY_CONFIG.fields.waypointName.maxLength
 const NOTE_MAX = SECURITY_CONFIG.fields.waypointNote.maxLength
@@ -209,9 +212,10 @@ const hardMin = ref(initHM ? Math.min(59, Math.max(0, +initHM[2])) : 30)
 const hardTime = computed(() => `${pad2(hardHour.value)}:${pad2(hardMin.value)}`)
 const softSlot = ref<TimeSlot>(wp?.timeConstraint.slot ?? 'afternoon')
 const anchor = ref<'none' | 'start' | 'end'>(wp?.isStart ? 'start' : wp?.isEnd ? 'end' : 'none')
-const lngText = ref(wp ? String(wp.lng) : '')
-const latText = ref(wp ? String(wp.lat) : '')
-const address = ref(wp?.address ?? '')
+const chosenPoi = ref<PoiResult>()
+const lngText = computed(() => String(chosenPoi.value?.lng ?? wp?.lng ?? ''))
+const latText = computed(() => String(chosenPoi.value?.lat ?? wp?.lat ?? ''))
+const address = computed(() => chosenPoi.value?.address ?? wp?.address ?? '')
 const note = ref(wp?.note ?? '')
 const nameLen = computed(() => countChars(name.value))
 const noteLen = computed(() => countChars(note.value))
@@ -253,10 +257,12 @@ function pickSlot(slot: TimeSlot) {
   timeOpen.value = false
 }
 
-const onNameInput = () => { if (!wp && name.value.trim()) iconKey.value = inferGtaIcon(name.value, note.value) }
+const onNameInput = () => {
+  candidates.value = []
+  if (!wp && name.value.trim()) iconKey.value = inferGtaIcon(name.value, note.value)
+}
 function applyCandidate(c: PoiResult) {
-  lngText.value = String(c.lng); latText.value = String(c.lat)
-  if (c.address) address.value = sanitizeField(c.address, 'waypointAddress')
+  chosenPoi.value = c
   if (syncCandidateName.value && c.name) name.value = sanitizeField(c.name, 'waypointName')
   store.showToast(`已选用「${c.name}」坐标`)
 }
@@ -267,9 +273,10 @@ async function lookupCoord() {
   if (!check.ok) { store.showToast(check.error); return }
   geoLoading.value = true
   try {
-    const { isAmapQuotaError, searchAmapPoiCandidates } = await import('@/core/services/amap')
+    const { searchAmapPoiCandidates } = await import('@/core/services/amap')
     const auth = store.amapAuth.value
     const list = await searchAmapPoiCandidates(check.value, store.activeCity.value, auth.key, auth.securityCode, SECURITY_CONFIG.limits.maxPoiCandidates, store.activeScope.value, auth.serviceHost)
+    if (signal.aborted || name.value.trim() !== check.value) return
     candidates.value = list
     if (list.length === 1) applyCandidate(list[0])
     else store.showToast(list.length > 1 ? `在「${store.activeCity.value}」范围内找到 ${list.length} 个候选地点，请点选最匹配的一项` : `在「${store.activeCity.value}」范围内未检索到匹配地点，请调整关键词重试`)
@@ -294,13 +301,13 @@ async function handleSubmit() {
     const tc: TimeConstraint = timeType.value === 'hard'
       ? { type: 'hard', time: hardTime.value, label: hardTime.value }
       : timeType.value === 'soft' ? { type: 'soft', slot: softSlot.value, label: SLOT_LABELS[softSlot.value] } : { type: 'none' }
-    const lng = lngText.value.trim() ? Number(lngText.value.trim()) : Number.NaN
-    const lat = latText.value.trim() ? Number(latText.value.trim()) : Number.NaN
-    const hasCoords = Number.isFinite(lng) && Number.isFinite(lat)
-    const base = { name: cleanName, iconKey: iconKey.value, timeConstraint: tc, isStart: anchor.value === 'start', isEnd: anchor.value === 'end', address: addrCheck.value, note: noteCheck.value }
+    const poi = chosenPoi.value
+    const base = { name: cleanName, iconKey: iconKey.value, timeConstraint: tc, isStart: anchor.value === 'start', isEnd: anchor.value === 'end', note: noteCheck.value }
+    const location = poi ? { lng: poi.lng, lat: poi.lat, address: addrCheck.value } : undefined
+    // A POI lookup can finish while this editor is open. Only an explicit selection replaces it.
     const ok = wp
-      ? store.updateWaypoint(wp.id, { ...base, lng: hasCoords ? lng : wp.lng, lat: hasCoords ? lat : wp.lat })
-      : await store.addWaypoint({ ...base, lng: hasCoords ? lng : Number.NaN, lat: hasCoords ? lat : Number.NaN, checkedIn: false }, !hasCoords)
+      ? store.updateWaypoint(wp.id, { ...base, ...location })
+      : await store.addWaypoint({ ...base, lng: NaN, lat: NaN, ...location, checkedIn:false }, !poi, signal)
     if (ok) { emit('saved'); emit('close') }
   } finally { submitting.value = false }
 }
@@ -319,14 +326,14 @@ async function handleSubmit() {
 .cand-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:7px 9px;border-radius:10px;border:1px solid var(--divider);background:var(--card-sub-bg);color:var(--text-primary);cursor:pointer;transition:border-color .15s,background .15s}
 .cand-item:hover,.cand-item.active{border-color:var(--gta-gps);background:rgba(168,85,247,.18)}
 .cand-title{display:flex;align-items:center;gap:6px;font-size:12px}
-.cand-idx{color:#C084FC;font-weight:700}
+.cand-idx{color:var(--accent-text);font-weight:700}
 .cand-coord{margin-left:auto;font-size:10.5px;color:var(--text-muted)}
 .cand-addr{font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .time-trigger{width:100%;height:38px;display:flex;align-items:center;gap:7px;padding:0 11px;border-radius:12px;border:1px solid var(--divider);background:var(--input-bg);color:var(--text-primary);font-size:12.5px;font-weight:600;cursor:pointer;transition:border-color .18s,box-shadow .18s}
 .time-trigger:hover{border-color:var(--glass-border)}
 .time-trigger.open{border-color:var(--gta-gps);box-shadow:0 0 0 3px rgba(168,85,247,.2)}
-.time-ico{display:inline-flex;color:#C084FC;flex-shrink:0}
+.time-ico{display:inline-flex;color:var(--accent-text);flex-shrink:0}
 .time-type-text{white-space:nowrap}
 .time-val-chip{padding:2px 8px;border-radius:999px;background:var(--accent-chip-bg);border:1px solid rgba(192,132,252,.35);color:var(--accent-chip-text);font-size:11.5px;font-weight:700;white-space:nowrap}
 .chev{margin-left:auto;font-size:12px;color:var(--text-muted);transition:transform .2s cubic-bezier(.22,1,.36,1)}
@@ -348,7 +355,7 @@ async function handleSubmit() {
 .wheel-col::-webkit-scrollbar{display:none}
 .wheel-item{width:100%;height:36px;scroll-snap-align:center;border:none;background:transparent;color:var(--text-muted);font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:color .14s,transform .14s}
 .wheel-item.active{color:var(--text-primary);font-size:19px;font-weight:800;transform:scale(1.04)}
-.wheel-colon{position:relative;z-index:2;font-size:18px;font-weight:800;color:#C084FC;padding-bottom:2px}
+.wheel-colon{position:relative;z-index:2;font-size:18px;font-weight:800;color:var(--accent-text);padding-bottom:2px}
 .wheel-foot{display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid var(--divider)}
 .wheel-preview{font-size:12px;font-weight:700;color:var(--text-secondary)}
 .wheel-done-btn{padding:4px 12px;border-radius:999px;border:1px solid rgba(192,132,252,.45);background:rgba(168,85,247,.24);color:var(--text-primary);font-size:11.5px;font-weight:700;cursor:pointer;transition:background .15s}

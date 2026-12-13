@@ -1,10 +1,10 @@
 <template>
-  <div class="modal-backdrop" @mousedown.self="$emit('close')">
+  <DialogSurface @dismiss="$emit('close')">
     <div class="modal-card liquid-glass-elevated">
       <div class="modal-head">
         <div>
           <h3>设置</h3>
-          <p class="sub">所有配置仅保存在当前浏览器，不会上传到服务器</p>
+          <p class="sub">配置保存在当前浏览器。使用在线服务时，请求会发送给相应服务商。</p>
         </div>
       </div>
 
@@ -34,6 +34,10 @@
         <div class="section-label">3. 偏好与安全</div>
         <div class="pref-list">
           <div class="pref-row">
+            <span class="pref-label">打卡与重播音效</span>
+            <button class="liquid-btn" role="switch" :aria-checked="soundEnabled" aria-label="打卡与重播音效" @click="toggleSound">{{ soundEnabled ? '已开启' : '已关闭' }}</button>
+          </div>
+          <div class="pref-row">
             <span class="pref-label">底图主题</span>
             <div class="seg-group" role="radiogroup" aria-label="底图主题">
               <button type="button" class="seg-btn" :class="{ active: store.state.settings.mapTheme === 'dark' }" @click="setTheme('dark')">深色</button>
@@ -60,7 +64,7 @@
 
         <div class="action-row">
           <button type="button" class="liquid-btn" @click="$emit('open-icons')">浏览图标包 (20)</button>
-          <button type="button" class="liquid-btn" @click="onReplayOnboarding">重看演示引导</button>
+          <button type="button" class="liquid-btn" @click="confirmReplay = true">重看演示引导</button>
           <button type="button" class="liquid-btn danger" @click="onClearKeys">清空已存密钥</button>
         </div>
       </div>
@@ -70,19 +74,26 @@
         <button type="button" class="liquid-pill primary" @click="handleSave">完成</button>
       </div>
     </div>
-  </div>
+    <ConfirmModal v-if="confirmReplay" title="重看演示引导？" message="这会将当前离线行程替换为洛圣都示例。如需保留，请先导出路书。高德行程不受影响。" confirm-text="重置并重看" @cancel="confirmReplay = false" @confirm="onReplayOnboarding" />
+  </DialogSurface>
 </template>
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import DialogSurface from './DialogSurface.vue'
+import { toggleSound, soundEnabled } from '@/core/sound'
+import ConfirmModal from './ConfirmModal.vue'
+import { computed, reactive, ref } from 'vue'
 import { getPublicAmapConfig } from '@/core/amapGuard'
 import { validateApiBaseUrl, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
+import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 
+const confirmReplay = ref(false)
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore(), s = store.state.settings, F = SECURITY_CONFIG.fields
 const draft = reactive({ deepseekApiKey: s.deepseekApiKey, deepseekBaseUrl: s.deepseekBaseUrl, deepseekModel: s.deepseekModel, amapKey: s.amapKey, amapSecurityCode: s.amapSecurityCode })
-const hadAmapKey = !!s.amapKey.trim(), prevAmapSig = `${s.amapKey.trim()}|${s.amapSecurityCode.trim()}`
+const signal = useLifetime()
+let submission = 0
 const pubAmap = getPublicAmapConfig()
 const hasPublicProxy = !!(pubAmap.key && pubAmap.serviceHost)
 
@@ -95,6 +106,7 @@ const amapStatusNote = computed(() => {
 })
 
 async function commitDraft(): Promise<boolean> {
+  const request = ++submission
   const apiKey = validateField(draft.deepseekApiKey, 'deepseekApiKey', { required: false })
   if (!apiKey.ok) { store.showToast(apiKey.error); return false }
   const baseUrl = validateApiBaseUrl(draft.deepseekBaseUrl)
@@ -107,7 +119,12 @@ async function commitDraft(): Promise<boolean> {
   if (!amapSec.ok) { store.showToast(amapSec.error); return false }
 
   const nextKey = amapKey.value, nextSec = amapSec.value
-  if (`${nextKey}|${nextSec}` !== prevAmapSig) (await import('@/core/services/amap')).resetAmapLoader()
+  if (nextKey !== s.amapKey || nextSec !== s.amapSecurityCode) {
+    const sdk = await import('@/core/services/amap').catch(() => null)
+    if (signal.aborted || request !== submission) return false
+    if (!sdk) { store.showToast('无法加载地图服务，请检查网络后重试'); return false }
+    sdk.resetAmapLoader()
+  }
   s.deepseekApiKey = apiKey.value
   s.deepseekBaseUrl = baseUrl.value
   s.deepseekModel = model.value || 'deepseek-chat'
@@ -118,9 +135,10 @@ function setTheme(theme: 'dark' | 'light') { if (s.mapTheme !== theme) store.tog
 async function setMapMode(mode: 'amap' | 'tactical') { if (s.mapMode === mode) return; if (!(await commitDraft())) return; store.setMapMode(mode) }
 function setKeyStorage(mode: 'local' | 'session') { if (s.keyStorageMode !== mode) store.toggleKeyStorageMode() }
 function onReplayOnboarding() { store.restartOnboarding(); emit('close') }
-function onClearKeys() { draft.deepseekApiKey = draft.amapKey = draft.amapSecurityCode = ''; store.clearSensitiveKeys() }
+function onClearKeys() { submission++; draft.deepseekApiKey = draft.amapKey = draft.amapSecurityCode = ''; store.clearSensitiveKeys() }
 async function handleSave() {
-  const nextKey = draft.amapKey.trim(), keyChanged = `${nextKey}|${draft.amapSecurityCode.trim()}` !== prevAmapSig
+  const nextKey = draft.amapKey.trim(), hadAmapKey = !!s.amapKey
+  const keyChanged = nextKey !== s.amapKey || draft.amapSecurityCode.trim() !== s.amapSecurityCode
   if (!(await commitDraft())) return
   if (!nextKey && !hasPublicProxy && s.mapMode === 'amap') { store.setMapMode('tactical'); store.showToast('高德 Key 为空，已保存设置并切回模拟地图') }
   else if (!nextKey && hasPublicProxy && hadAmapKey) { store.showToast('已清空个人 Key，当前已回落至公共体验代理') }
@@ -131,7 +149,7 @@ async function handleSave() {
 }
 </script>
 <style scoped>
-.section-label{margin-top:6px;font-size:12px;font-weight:700;color:#C084FC;letter-spacing:.3px}
+.section-label{margin-top:6px;font-size:12px;font-weight:700;color:var(--accent-text);letter-spacing:.3px}
 .key-status-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--badge-bg);border:1px solid var(--divider);font-size:11.5px}
 .status-pill{padding:2px 8px;border-radius:999px;font-weight:700;background:rgba(148,163,184,.16);color:var(--text-secondary)}
 .status-pill.ok{background:rgba(16,185,129,.18);color:var(--tag-done-text)}
@@ -146,7 +164,7 @@ async function handleSave() {
 .seg-group{display:inline-flex;align-items:center;padding:3px;border-radius:999px;background:var(--input-bg);border:1px solid var(--divider);gap:2px}
 .seg-btn{padding:5px 12px;border-radius:999px;border:none;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:all .18s ease}
 .seg-btn:hover{color:var(--text-primary)}
-.seg-btn.active{background:linear-gradient(135deg,rgba(168,85,247,.88),rgba(124,58,237,.88));color:#fff;box-shadow:0 2px 10px rgba(168,85,247,.32)}
+.seg-btn.active{background:var(--accent-chip-bg);color:var(--accent-text)}
 .action-row{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
 .danger{color:var(--danger-text);border-color:var(--danger-border)}
 </style>

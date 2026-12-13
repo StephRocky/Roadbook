@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <DialogSurface @dismiss="$emit('close')">
     <form class="modal-card liquid-glass-elevated city-modal" @submit.prevent="handleSubmit">
       <div class="modal-head">
         <h3>{{ isEdit ? '编辑当前站点' : '新增站点' }}</h3>
@@ -33,7 +33,7 @@
               @input="onCityInput"
             />
             <button type="button" class="liquid-btn accent" :disabled="searching || !city.trim()" @click="searchCities">
-              {{ searching ? '搜索中…' : '🔍 搜索' }}
+              {{ searching ? '搜索中…' : '搜索' }}
             </button>
           </div>
           <div v-if="candidates.length" class="city-cand-list">
@@ -133,22 +133,25 @@
       @confirm="confirmEditSubmit"
       @cancel="confirmOpen = false"
     />
-  </div>
+  </DialogSurface>
 </template>
 
 <script setup lang="ts">
+import DialogSurface from './DialogSurface.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
 import { searchCityPresets, searchProvincePresets } from '@/core/cityPresets'
 import { countChars, isValidIsoDate, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import type { CityCandidate } from '@/core/services/amap'
+import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 import type { MapScope } from '@/core/types'
 
 const props = withDefaults(defineProps<{ mode?: 'add' | 'edit' }>(), { mode: 'add' })
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+const signal = useLifetime()
 const store = useTripStore()
 const isEdit = computed(() => props.mode === 'edit')
 const CITY_MAX = SECURITY_CONFIG.fields.cityName.maxLength
@@ -226,13 +229,13 @@ function setScope(next: MapScope) {
   if (mapScope.value === next) return
   mapScope.value = next
   city.value = ''
-  selectedCandidate.value = null
-  candidates.value = []
-  searchedEmpty.value = false
-  clearTimeout(searchTimer)
+  onCityInput()
 }
 
 function onCityInput() {
+  searchSeq++
+  searching.value = false
+  candidates.value = []
   selectedCandidate.value = null
   searchedEmpty.value = false
   clearTimeout(searchTimer)
@@ -272,7 +275,7 @@ async function searchCities() {
       list = searchCityPresets(q, SECURITY_CONFIG.limits.maxCityCandidates)
         .map(c => ({ name: c.city, province: c.province, city: c.city, district: '', fullPath: c.province === c.city ? c.city : `${c.province} · ${c.city}`, lng: c.lng, lat: c.lat }))
     }
-    if (seq !== searchSeq) return
+    if (signal.aborted || seq !== searchSeq) return
     candidates.value = list
     searchedEmpty.value = !list.length
   } catch {
@@ -283,6 +286,9 @@ async function searchCities() {
 }
 
 function pickCandidate(c: CityCandidate) {
+  clearTimeout(searchTimer)
+  searchSeq++
+  searching.value = false
   selectedCandidate.value = c
   city.value = mapScope.value === 'province' ? c.name : (c.name.replace(/市$/, '') || c.name)
   candidates.value = []
@@ -321,8 +327,8 @@ async function executeSubmit() {
   try {
     const center = selectedCandidate.value ? { lng: selectedCandidate.value.lng, lat: selectedCandidate.value.lat } : undefined
     const ok = isEdit.value && store.activeStop.value
-      ? await store.updateStop(store.activeStop.value.id, { name: city.value, scope: mapScope.value, startDate: startDate.value, title: title.value, center })
-      : await store.addStop(city.value, mapScope.value, startDate.value, center, title.value)
+      ? await store.updateStop(store.activeStop.value.id, { name: city.value, scope: mapScope.value, startDate: startDate.value, title: title.value, center }, signal)
+      : await store.addStop(city.value, mapScope.value, startDate.value, center, title.value, signal)
     if (ok) emit('close')
   } finally { loading.value = false }
 }
@@ -362,14 +368,14 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
 .cand-path{font-size:11.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cand-empty{font-size:11.5px;color:var(--text-muted);padding:4px 2px}
 .date-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.date-rule-hint{font-size:11px;color:#C084FC}
+.date-rule-hint{font-size:11px;color:var(--accent-text)}
 .glass-date-wrap{display:flex;flex-direction:column;gap:8px}
 .glass-date-trigger{width:100%;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;border:1px solid var(--divider);background:var(--input-bg);color:var(--text-primary);cursor:pointer;transition:border-color .18s,box-shadow .18s}
 .glass-date-trigger:hover{border-color:var(--glass-border)}
 .glass-date-trigger.open{border-color:var(--gta-gps);box-shadow:0 0 0 3px rgba(168,85,247,.2)}
 .glass-date-trigger.invalid{border-color:#FB7185}
-.date-error{font-size:11.5px;color:#FDA4AF;padding:6px 10px;border-radius:10px;background:rgba(244,63,94,.14);border:1px solid rgba(244,63,94,.38)}
-.cal-ico{display:inline-flex;color:#C084FC;flex-shrink:0}
+.date-error{font-size:11.5px;color:var(--danger-text);padding:6px 10px;border-radius:10px;background:rgba(244,63,94,.14);border:1px solid rgba(244,63,94,.38)}
+.cal-ico{display:inline-flex;color:var(--accent-text);flex-shrink:0}
 .date-main{font-size:13.5px;font-weight:700;letter-spacing:.2px;white-space:nowrap;flex-shrink:0}
 .weekday-chip{padding:2px 7px;border-radius:999px;background:var(--accent-chip-bg);border:1px solid rgba(192,132,252,.32);color:var(--accent-chip-text);font-size:11px;font-weight:700;white-space:nowrap;flex-shrink:0}
 .chev{margin-left:auto;font-size:12px;color:var(--text-muted);flex-shrink:0;transition:transform .2s cubic-bezier(.22,1,.36,1)}

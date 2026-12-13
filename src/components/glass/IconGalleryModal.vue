@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <DialogSurface @dismiss="$emit('close')">
     <div class="modal-card liquid-glass-elevated icon-gallery-modal">
       <div class="modal-head">
         <div>
@@ -65,9 +65,10 @@
         <button type="button" class="liquid-pill primary" @click="exportJson">⬇ 导出图标包 JSON</button>
       </div>
     </div>
-  </div>
+  </DialogSurface>
 </template>
 <script setup lang="ts">
+import DialogSurface from './DialogSurface.vue'
 import { computed, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { buildStandaloneSvgString, GTA_ICON_LIST, ICON_CATEGORIES } from '@/assets/gta-icons/icons'
@@ -135,7 +136,7 @@ function exportJson() {
 .seg-group{display:inline-flex;align-items:center;padding:3px;border-radius:999px;background:var(--input-bg);border:1px solid var(--divider);gap:2px;flex-shrink:0}
 .seg-btn{padding:5px 12px;border-radius:999px;border:none;background:transparent;color:var(--text-secondary);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:all .18s ease}
 .seg-btn:hover{color:var(--text-primary)}
-.seg-btn.active{background:linear-gradient(135deg,rgba(168,85,247,.88),rgba(124,58,237,.88));color:#fff;box-shadow:0 2px 10px rgba(168,85,247,.32)}
+.seg-btn.active{background:var(--accent-chip-bg);color:var(--accent-text)}
 .search-row{display:flex;align-items:center}
 .search-box{position:relative;flex:1;display:flex;align-items:center}
 .search-ic{position:absolute;left:12px;font-size:13px;pointer-events:none;opacity:.75}

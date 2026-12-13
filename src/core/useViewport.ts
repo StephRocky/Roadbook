@@ -1,28 +1,12 @@
-import { onMounted, onUnmounted, ref } from 'vue'
-
-function detectMobileUa(): boolean {
-  if (typeof navigator === 'undefined') return false
-  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData
-  if (uaData && typeof uaData.mobile === 'boolean') return uaData.mobile
-  return /Android|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent)
-}
+import { onMounted, onUnmounted, computed, ref } from 'vue'
 
 export function useViewport(breakpoint = 860) {
-  const check = () => detectMobileUa() || (typeof window !== 'undefined' && window.innerWidth < breakpoint)
-  const isMobile = ref(check())
-
-  const update = () => {
-    isMobile.value = check()
+  const width = ref(window.innerWidth), height = ref(window.innerHeight)
+  function resize() {
+    width.value = window.innerWidth
+    height.value = window.innerHeight
   }
-
-  onMounted(() => {
-    update()
-    window.addEventListener('resize', update)
-  })
-
-  onUnmounted(() => {
-    window.removeEventListener('resize', update)
-  })
-
-  return { isMobile }
+  onMounted(() => window.addEventListener('resize', resize))
+  onUnmounted(() => window.removeEventListener('resize', resize))
+  return { width, height, isMobile: computed(() => width.value < breakpoint && !(height.value <= 540 && width.value >= 700)) }
 }
