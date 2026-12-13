@@ -67,6 +67,18 @@
           <button type="button" class="liquid-btn" @click="confirmReplay = true">重看演示引导</button>
           <button type="button" class="liquid-btn danger" @click="onClearKeys">清空已存密钥</button>
         </div>
+
+        <div class="section-label">4. 反馈与联系</div>
+        <div class="contact-card">
+          <div class="contact-info">
+            <span class="contact-desc">使用建议、Bug 反馈或交流合作，欢迎联系作者</span>
+            <a class="contact-email mono" :href="CONTACT_MAILTO">{{ CONTACT_EMAIL }}</a>
+          </div>
+          <div class="contact-actions">
+            <button type="button" class="liquid-btn" @click="copyContactEmail">{{ copiedEmail ? '已复制' : '复制邮箱' }}</button>
+            <a class="liquid-btn contact-mail-btn" :href="CONTACT_MAILTO">发邮件</a>
+          </div>
+        </div>
       </div>
 
       <div class="footer-row">
@@ -88,7 +100,11 @@ import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 
+const CONTACT_EMAIL = '1970689114@qq.com'
+const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('RoadBook 反馈与交流')}`
 const confirmReplay = ref(false)
+const copiedEmail = ref(false)
+let copyTimer: number | undefined
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
 const store = useTripStore(), s = store.state.settings, F = SECURITY_CONFIG.fields
 const draft = reactive({ deepseekApiKey: s.deepseekApiKey, deepseekBaseUrl: s.deepseekBaseUrl, deepseekModel: s.deepseekModel, amapKey: s.amapKey, amapSecurityCode: s.amapSecurityCode })
@@ -136,6 +152,17 @@ async function setMapMode(mode: 'amap' | 'tactical') { if (s.mapMode === mode) r
 function setKeyStorage(mode: 'local' | 'session') { if (s.keyStorageMode !== mode) store.toggleKeyStorageMode() }
 function onReplayOnboarding() { store.restartOnboarding(); emit('close') }
 function onClearKeys() { submission++; draft.deepseekApiKey = draft.amapKey = draft.amapSecurityCode = ''; store.clearSensitiveKeys() }
+async function copyContactEmail() {
+  try {
+    await navigator.clipboard.writeText(CONTACT_EMAIL)
+    copiedEmail.value = true
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => { copiedEmail.value = false }, 2000)
+    store.showToast(`已复制联系邮箱：${CONTACT_EMAIL}`)
+  } catch {
+    store.showToast(`请手动复制邮箱：${CONTACT_EMAIL}`)
+  }
+}
 async function handleSave() {
   const nextKey = draft.amapKey.trim(), hadAmapKey = !!s.amapKey
   const keyChanged = nextKey !== s.amapKey || draft.amapSecurityCode.trim() !== s.amapSecurityCode
@@ -166,5 +193,12 @@ async function handleSave() {
 .seg-btn:hover{color:var(--text-primary)}
 .seg-btn.active{background:var(--accent-chip-bg);color:var(--accent-text)}
 .action-row{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.contact-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:14px;background:var(--badge-bg);border:1px solid var(--divider)}
+.contact-info{display:flex;flex-direction:column;gap:3px;min-width:0}
+.contact-desc{font-size:12px;color:var(--text-secondary)}
+.contact-email{font-size:13px;font-weight:700;color:var(--accent-text);text-decoration:none;word-break:break-all}
+.contact-email:hover{text-decoration:underline}
+.contact-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.contact-mail-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .danger{color:var(--danger-text);border-color:var(--danger-border)}
 </style>
