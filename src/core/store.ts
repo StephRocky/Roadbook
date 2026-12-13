@@ -116,7 +116,7 @@ async function resolveRegionOnlineOrPreset(
   regionName: string,
   scope: MapScope,
   explicitCenter?: { lng: number; lat: number }
-): Promise<{ ok: true; center: { lng: number; lat: number } } | { ok: false; error: string }> {
+): Promise<{ ok: true; center: { lng: number; lat: number }; verified: boolean } | { ok: false; error: string }> {
   const isAmap = state.settings.mapMode === 'amap'
   if (isAmap && isFictionalCityName(regionName)) {
     return { ok: false, error: `高德底图仅支持真实地区，已拦截虚构地点「${regionName}」` }
@@ -126,27 +126,27 @@ async function resolveRegionOnlineOrPreset(
   }
   const preset = scope === 'province' ? findProvincePreset(regionName) : findCityPreset(regionName)
   if (explicitCenter && isAmapValidCoord(explicitCenter.lng, explicitCenter.lat)) {
-    return { ok: true, center: explicitCenter }
+    return { ok: true, center: explicitCenter, verified: !isFictionalCityName(regionName) }
   }
   if (preset) {
-    return { ok: true, center: { lng: preset.lng, lat: preset.lat } }
+    return { ok: true, center: { lng: preset.lng, lat: preset.lat }, verified: true }
   }
   const auth = resolveAmapAuth(state.settings.amapKey, state.settings.amapSecurityCode)
-  if (!isLosSantosCity(regionName, []) && auth.mode !== 'none') {
+  if (!isFictionalCityName(regionName) && !isLosSantosCity(regionName, []) && auth.mode !== 'none') {
     const amapSvc = await loadAmap()
     const cands = await amapSvc.searchAmapCityCandidates(regionName, auth.key, auth.securityCode, 1, auth.serviceHost).catch(() => [])
     if (cands[0] && isAmapValidCoord(cands[0].lng, cands[0].lat)) {
-      return { ok: true, center: { lng: cands[0].lng, lat: cands[0].lat } }
+      return { ok: true, center: { lng: cands[0].lng, lat: cands[0].lat }, verified: true }
     }
     const poi = await amapSvc.searchAmapPoi(regionName, regionName, auth.key, auth.securityCode, scope, auth.serviceHost).catch(() => null)
     if (poi && isAmapValidCoord(poi.lng, poi.lat)) {
-      return { ok: true, center: { lng: poi.lng, lat: poi.lat } }
+      return { ok: true, center: { lng: poi.lng, lat: poi.lat }, verified: true }
     }
   }
   if (isAmap) {
     return { ok: false, error: `高德底图未识别到真实地区「${regionName}」，请从搜索候选选择或切回离线模拟地图` }
   }
-  return { ok: true, center: resolveRegionCenter(regionName, scope) }
+  return { ok: true, center: resolveRegionCenter(regionName, scope), verified: false }
 }
 
 function createStore() {
@@ -211,6 +211,13 @@ function createStore() {
     try { localStorage.removeItem(K_ONB) } catch {}
     state.guideOpen = true
     resetDemoTrip()
+  }
+
+  function promoteToAmap() {
+    if (state.settings.mapMode === 'amap') return
+    flushTrip()
+    state.settings.mapMode = 'amap'
+    if (state.onboardingStatus === 'pending') finishOnboarding('done')
   }
 
   function setMapMode(mode: 'tactical' | 'amap'): boolean {
@@ -387,39 +394,58 @@ function createStore() {
     customTitle?: string,
     signal?: AbortSignal
   ): Promise<boolean> {
-    if (state.trip.stops.length >= SECURITY_CONFIG.limits.maxStopsPerTrip) {
-      showToast(`单次行程最多添加 ${SECURITY_CONFIG.limits.maxStopsPerTrip} 个城市/区域站点`)
-      return false
-    }
     const cityCheck = validateField(regionName, 'cityName', { required: true })
     if (!cityCheck.ok) { showToast(cityCheck.error); return false }
     const titleCheck = validateField(customTitle || '', 'tripTitle', { required: false })
     if (!titleCheck.ok) { showToast(titleCheck.error); return false }
     if (!isValidIsoDate(startDate)) { showToast('请选择有效的开始日期'); return false }
 
+    const prevTrip = state.trip
+    const prevMode = state.settings.mapMode
     const prevStop = state.trip.stops[state.trip.stops.length - 1]
     const prevLastDate = prevStop?.days[prevStop.days.length - 1]?.date
-    if (prevLastDate && startDate < prevLastDate) {
-      showToast(`开始日期 (${startDate}) 不能早于上一站「${prevStop.name}」的最后一天 (${prevLastDate})`)
-      return false
-    }
 
     const safeScope: MapScope = scope === 'province' ? 'province' : 'city'
     const name = cityCheck.value
     const resolved = await resolveRegionOnlineOrPreset(name, safeScope, explicitCenter)
-    if (signal?.aborted || state.trip.stops[state.trip.stops.length-1] !== prevStop ||
-      prevStop?.days[prevStop.days.length-1]?.date !== prevLastDate) return false
+    if (signal?.aborted || state.trip !== prevTrip || state.settings.mapMode !== prevMode ||
+      state.trip.stops[state.trip.stops.length - 1] !== prevStop ||
+      prevStop?.days[prevStop.days.length - 1]?.date !== prevLastDate) return false
     if (!resolved.ok) { showToast(resolved.error); return false }
+
+    const autoSwitchToAmap = prevMode === 'tactical' && hasAmapAvailable.value &&
+      resolved.verified && !isFictionalCityName(name) && isAmapValidCoord(resolved.center.lng, resolved.center.lat)
+    const replaceTrip = autoSwitchToAmap && !validateTripStaticForAmap(state.trip).ok
+
+    if (!replaceTrip) {
+      if (state.trip.stops.length >= SECURITY_CONFIG.limits.maxStopsPerTrip) {
+        showToast(`单次行程最多添加 ${SECURITY_CONFIG.limits.maxStopsPerTrip} 个城市/区域站点`)
+        return false
+      }
+      if (prevLastDate && startDate < prevLastDate) {
+        showToast(`开始日期 (${startDate}) 不能早于上一站「${prevStop.name}」的最后一天 (${prevLastDate})`)
+        return false
+      }
+    }
 
     const ts = Date.now()
     const newStop: RegionStop = {
-      id: `stop_${ts}_${state.trip.stops.length + 1}`, name,
+      id: `stop_${ts}_${replaceTrip ? 1 : state.trip.stops.length + 1}`, name,
       title: titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
       scope: safeScope, center: resolved.center, days: [makeDay(name, 1, startDate, ts)]
     }
-    state.trip.stops.push(newStop)
+    if (autoSwitchToAmap) promoteToAmap()
+    if (replaceTrip) {
+      state.trip = { id: `trip_${ts}`, createdAt: startDate, stops: [newStop] }
+    } else {
+      state.trip.stops.push(newStop)
+    }
     selectStopDay(newStop.id, newStop.days[0].id, true)
-    showToast(`已新增${safeScope === 'province' ? '省级' : '城市'}站点「${name}」(${startDate})`)
+    showToast(
+      autoSwitchToAmap
+        ? `已自动切换至高德地图并新增${safeScope === 'province' ? '省级' : '城市'}站点「${name}」(${startDate})`
+        : `已新增${safeScope === 'province' ? '省级' : '城市'}站点「${name}」(${startDate})`
+    )
     return true
   }
 
@@ -431,6 +457,7 @@ function createStore() {
     const stopIdx = state.trip.stops.findIndex(s => s.id === stopId)
     if (stopIdx < 0) return false
     const stop = state.trip.stops[stopIdx]
+    const prevMode = state.settings.mapMode
     const cityCheck = validateField(patch.name, 'cityName', { required: true })
     if (!cityCheck.ok) { showToast(cityCheck.error); return false }
     const titleCheck = validateField(patch.title || '', 'tripTitle', { required: false })
@@ -447,12 +474,21 @@ function createStore() {
 
     const safeScope: MapScope = patch.scope === 'province' ? 'province' : 'city', name = cityCheck.value
     const regionChanged = name !== stop.name || safeScope !== stop.scope
+    let nextCenter = stop.center
+    let verifiedRealRegion = false
     if (regionChanged || patch.center) {
       const resolved = await resolveRegionOnlineOrPreset(name, safeScope, patch.center)
-      if (signal?.aborted || state.trip.stops[stopIdx] !== stop) return false
+      if (signal?.aborted || state.settings.mapMode !== prevMode || state.trip.stops[stopIdx] !== stop) return false
       if (!resolved.ok) { showToast(resolved.error); return false }
-      stop.center = resolved.center
+      nextCenter = resolved.center
+      verifiedRealRegion = resolved.verified
     }
+    const otherStopsValid = state.trip.stops.every((s, i) => i === stopIdx || validateTripStaticForAmap({ ...state.trip, stops: [s] }).ok)
+    const autoSwitchToAmap = prevMode === 'tactical' && hasAmapAvailable.value &&
+      regionChanged && verifiedRealRegion && !isFictionalCityName(name) &&
+      !!nextCenter && isAmapValidCoord(nextCenter.lng, nextCenter.lat) && otherStopsValid
+    if (autoSwitchToAmap) promoteToAmap()
+    if (nextCenter) stop.center = nextCenter
     stop.name = name; stop.scope = safeScope
     stop.title = titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
     if (regionChanged) {
@@ -464,7 +500,11 @@ function createStore() {
     cascadeStops(stopIdx)
     if (stopIdx === 0) state.trip.createdAt = patch.startDate
     state.replayTick++
-    showToast(regionChanged ? `已更新站点「${stop.name}」并重置为空白日程` : `已更新站点「${stop.name}」`)
+    showToast(
+      autoSwitchToAmap
+        ? `已自动切换至高德地图并更新站点「${stop.name}」`
+        : regionChanged ? `已更新站点「${stop.name}」并重置为空白日程` : `已更新站点「${stop.name}」`
+    )
     return true
   }
 
@@ -500,9 +540,14 @@ function createStore() {
     if (!titleCheck.ok) { showToast(titleCheck.error); return false }
 
     const previousTrip = state.trip
+    const prevMode = state.settings.mapMode
     const resolved = await resolveRegionOnlineOrPreset(name, scope, explicitCenter)
-    if (signal?.aborted || state.trip !== previousTrip) return false
+    if (signal?.aborted || state.trip !== previousTrip || state.settings.mapMode !== prevMode) return false
     if (!resolved.ok) { showToast(resolved.error); return false }
+
+    const autoSwitchToAmap = prevMode === 'tactical' && hasAmapAvailable.value &&
+      resolved.verified && !isFictionalCityName(name) && isAmapValidCoord(resolved.center.lng, resolved.center.lat)
+    if (autoSwitchToAmap) promoteToAmap()
 
     const baseIso = startDate && isValidIsoDate(startDate) ? startDate : fmtIso(new Date())
     const clampedDays = Math.max(
@@ -515,7 +560,11 @@ function createStore() {
     const stop: RegionStop = { id: `stop_${ts}_1`, name, title: finalTitle, scope, center: resolved.center, days }
     state.trip = { id: `trip_${ts}`, createdAt: days[0].date, stops: [stop] }
     selectStopDay(stop.id, days[0].id, true)
-    showToast(`已新建「${name}」空白${scope === 'province' ? '省级' : '城市'}地图`)
+    showToast(
+      autoSwitchToAmap
+        ? `已自动切换至高德地图并新建「${name}」空白${scope === 'province' ? '省级' : '城市'}地图`
+        : `已新建「${name}」空白${scope === 'province' ? '省级' : '城市'}地图`
+    )
     return true
   }
 
@@ -644,21 +693,32 @@ function createStore() {
     const missing = allWithStop.filter(({ wp }) => !explicit.has(wp.id))
 
     const auth = amapAuth.value
-    if (state.settings.mapMode === 'amap') {
-      const chk = validateTripStaticForAmap(parsed, explicit)
-      if (!chk.ok) { showToast(chk.reason); return { ok: false, error: chk.reason } }
+    const staticCheck = validateTripStaticForAmap(parsed, explicit)
+    const canAutoSwitchToAmap = mode === 'tactical' && auth.mode !== 'none' && staticCheck.ok
+    let promotedToAmap = false
+    let partialAmapFallback = false
+
+    if (mode === 'amap' || canAutoSwitchToAmap) {
+      if (!staticCheck.ok) { showToast(staticCheck.reason); return { ok: false, error: staticCheck.reason } }
+      let bad: string[] = []
       if (missing.length) {
-        const { searchAmapPoi } = await loadAmap(), bad: string[] = []
+        const { searchAmapPoi } = await loadAmap()
         if (cancelled()) return stale
         await Promise.all(missing.map(async ({ stop, wp }) => {
           const poi = await searchAmapPoi(wp.name, stop.name, auth.key, auth.securityCode, stop.scope, auth.serviceHost).catch(() => null)
           if (poi && isAmapValidCoord(poi.lng, poi.lat)) { wp.lng = poi.lng; wp.lat = poi.lat; if (!wp.address) wp.address = sanitizeField(poi.address, 'waypointAddress') } else bad.push(wp.name)
         }))
         if (cancelled()) return stale
-        if (bad.length) {
+      }
+      if (bad.length) {
+        if (mode === 'amap') {
           const error = `高德底图已拦截导入：以下地点未匹配到当前站点范围内的合法真实坐标：${bad.join('、')}。请核对地名、补充经纬度，或切回「离线模拟地图」模式导入。`
           showToast(`已拦截 ${bad.length} 个未识别地点`); return { ok: false, error }
         }
+        partialAmapFallback = true
+      } else if (canAutoSwitchToAmap) {
+        promoteToAmap()
+        promotedToAmap = true
       }
     }
 
@@ -666,14 +726,21 @@ function createStore() {
     // 导入 MD 时默认不画路线，需由用户点击「优化路线」校验起终点后绘制
     cleanTrip.stops.forEach(s => s.days.forEach(d => { d.routeDrawn = false }))
     state.trip = cleanTrip
-    if (mode === 'tactical' && auth.mode !== 'none' && missing.length) {
+    if (!promotedToAmap && !partialAmapFallback && mode === 'tactical' && auth.mode !== 'none' && missing.length) {
       void completeCoordinates(state.trip, explicit)
     }
     state.activeStopId = cleanTrip.stops[0]?.id || ''
     state.activeDayId = cleanTrip.stops[0]?.days[0]?.id || ''
     state.selectedWaypointId = null
     state.replayTick++
-    showToast(`已导入 ${cleanTrip.stops.length} 个站点（${cleanTrip.stops.map(s => s.name).join(' → ')}），请设置起终点并点击「优化路线」绘制路线`)
+    const stopSummary = `${cleanTrip.stops.length} 个站点（${cleanTrip.stops.map(s => s.name).join(' → ')}）`
+    showToast(
+      promotedToAmap
+        ? `已自动切换至高德地图并导入 ${stopSummary}，请设置起终点并点击「优化路线」绘制路线`
+        : partialAmapFallback
+          ? `已导入 ${stopSummary}（部分地点未匹配到高德坐标，暂保留在模拟地图）`
+          : `已导入 ${stopSummary}，请设置起终点并点击「优化路线」绘制路线`
+    )
     return { ok: true }
   }
 

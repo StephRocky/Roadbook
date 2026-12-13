@@ -137,7 +137,7 @@ test('Editing a note preserves the route and check-in time',async t=>{
 
 test('Late POI completion updates the imported reactive trip',async t=>{
   const page = await visit(t,{mock:fakeSearch})
-  await upload(page,Buffer.from('# 北京\n> 站点: 北京 [市级] 2026-12-01\n## Day 1 - 2026-12-01 旅行\n- [ ] 延迟结果'))
+  await upload(page,Buffer.from('# 混合测试\n> 站点: 北京 [市级] 2026-12-01\n## Day 1 - 2026-12-01 旅行\n- [ ] 延迟结果\n> 站点: 洛圣都 [市级] 2026-12-02\n## Day 1 - 2026-12-02 虚构\n- [ ] 好麦坞 (-118.3215,34.1341)'))
   await page.waitForFunction(()=>window.finishSearch)
   await page.click('.place')
   await page.click('.pop-actions button:nth-child(2)')
@@ -148,6 +148,38 @@ test('Late POI completion updates the imported reactive trip',async t=>{
   await page.waitForFunction(()=>{
     const wp = JSON.parse(localStorage.getItem('waypoint_gta_trip_v4'))?.stops[0].days[0].waypoints[0]
     return wp?.lng===116.38 && wp.address.includes('朝阳区') && wp.note==='打开表单后才收到坐标'
+  })
+})
+
+test('Importing a real-city markdown from tactical mode auto-switches to AMap and preserves demo trip', async t => {
+  const page = await visit(t,{mock:fakeSearch})
+  await upload(page,Buffer.from('# 北京\n> 站点: 北京 [市级] 2026-12-01\n## Day 1 - 2026-12-01 旅行\n- [ ] 天安门 (116.3974,39.9093)'))
+  await page.waitForSelector('.modal-backdrop',{state:'detached'})
+  await page.waitForFunction(()=>{
+    const settings = JSON.parse(localStorage.getItem('waypoint_gta_settings_v1') || '{}')
+    const amapTrip = JSON.parse(localStorage.getItem('waypoint_amap_trip_v2') || 'null')
+    const tacTrip = JSON.parse(localStorage.getItem('waypoint_gta_trip_v4') || 'null')
+    return settings.mapMode === 'amap'
+      && localStorage.getItem('roadbook_onboarding_v1') === 'done'
+      && amapTrip?.stops?.length === 1 && amapTrip.stops[0].name === '北京'
+      && tacTrip?.stops?.[0]?.name === '洛圣都'
+  })
+})
+
+test('Adding a real city stop from tactical demo auto-switches to AMap without mixing Los Santos', async t => {
+  const page = await visit(t,{mock:fakeSearch})
+  await page.click('[data-tour=add-stop]')
+  await page.fill('.city-search-row input','成都')
+  await page.getByRole('button',{name:'＋ 添加站点'}).click()
+  await page.waitForSelector('.modal-backdrop',{state:'detached'})
+  await page.waitForFunction(()=>{
+    const settings = JSON.parse(localStorage.getItem('waypoint_gta_settings_v1') || '{}')
+    const amapTrip = JSON.parse(localStorage.getItem('waypoint_amap_trip_v2') || 'null')
+    const tacTrip = JSON.parse(localStorage.getItem('waypoint_gta_trip_v4') || 'null')
+    return settings.mapMode === 'amap'
+      && localStorage.getItem('roadbook_onboarding_v1') === 'done'
+      && amapTrip?.stops?.length === 1 && amapTrip.stops[0].name === '成都'
+      && tacTrip?.stops?.[0]?.name === '洛圣都'
   })
 })
 

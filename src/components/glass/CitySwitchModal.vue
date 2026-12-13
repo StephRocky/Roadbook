@@ -140,6 +140,7 @@
 import DialogSurface from './DialogSurface.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
+import { validateTripStaticForAmap } from '@/core/amapGuard'
 import { searchCityPresets, searchProvincePresets } from '@/core/cityPresets'
 import { countChars, isValidIsoDate, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
@@ -157,7 +158,13 @@ const isEdit = computed(() => props.mode === 'edit')
 const CITY_MAX = SECURITY_CONFIG.fields.cityName.maxLength
 const TITLE_MAX = SECURITY_CONFIG.fields.tripTitle.maxLength
 const MAX_STOPS = SECURITY_CONFIG.limits.maxStopsPerTrip
-const stopLimitReached = computed(() => !isEdit.value && store.state.trip.stops.length >= MAX_STOPS)
+const willAutoReplaceDemoTrip = computed(() =>
+  !isEdit.value
+  && store.state.settings.mapMode === 'tactical'
+  && store.hasAmapAvailable.value
+  && !validateTripStaticForAmap(store.state.trip).ok
+)
+const stopLimitReached = computed(() => !isEdit.value && !willAutoReplaceDemoTrip.value && store.state.trip.stops.length >= MAX_STOPS)
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'], CN_WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 const fmtIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -169,7 +176,10 @@ const wd = todayDate.getDay()
 
 const activeStopIdx = computed(() => store.state.trip.stops.findIndex(s => s.id === store.activeStop.value?.id))
 const prevStopForConstraint = computed(() => {
-  if (!isEdit.value) return store.state.trip.stops[store.state.trip.stops.length - 1] || null
+  if (!isEdit.value) {
+    if (willAutoReplaceDemoTrip.value) return null
+    return store.state.trip.stops[store.state.trip.stops.length - 1] || null
+  }
   return activeStopIdx.value > 0 ? store.state.trip.stops[activeStopIdx.value - 1] : null
 })
 const minAllowedDate = computed(() => {
