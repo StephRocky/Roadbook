@@ -1,387 +1,251 @@
-import { buildStandaloneSvgString, GTA_ICONS } from '@/assets/gta-icons/icons'
-import { formatTimeConstraintBadge } from '@/core/markdownParser'
-import { totalRouteDistanceKm } from '@/core/routeOptimizer'
-import type { DayPlan, GtaIconKey, RegionStop, Trip, Waypoint } from '@/core/types'
+import { GTA_ICONS } from '@/assets/gta-icons/icons'
+import { haversineKm } from '@/core/geo'
+import type { DayPlan, GtaIconKey, RegionStop } from '@/core/types'
+import { dayColor, paintOverview, placeNumbers, projectRoute } from './posterRoute'
 
-const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-const MONO = '"SF Mono", Menlo, monospace'
-const DAY_COLORS = ['#A855F7', '#38BDF8', '#34D399', '#FBBF24', '#FB7185', '#818CF8', '#2DD4BF']
-
-const svgCache = new Map<string, Promise<HTMLImageElement>>()
-const loadSvg = (k: GtaIconKey, ok: boolean) => {
-  const id = `${k}_${+ok}`
-  let p = svgCache.get(id)
-  if (!p) {
-    p = new Promise<HTMLImageElement>((res, rej) => {
-      const url = URL.createObjectURL(new Blob([buildStandaloneSvgString(k, ok, 64)], { type: 'image/svg+xml;charset=utf-8' }))
-      const img = new Image()
-      img.onload = () => { URL.revokeObjectURL(url); res(img) }
-      img.onerror = e => { URL.revokeObjectURL(url); svgCache.delete(id); rej(e) }
-      img.src = url
-    })
-    svgCache.set(id, p)
-  }
-  return p
+export interface PosterOptions {
+  stop: RegionStop
+  days: DayPlan[]
+  night: boolean
+  notes: boolean
+  checkins: boolean
 }
 
-const rr = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { c.beginPath(); c.roundRect(x, y, w, h, r) }
+const width = 1200, margin = 70, right = width - margin
+const sans = '"PingFang SC","Microsoft YaHei",system-ui,sans-serif'
+const serif = 'Georgia,"Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif'
+const pad = (n:number) => String(n).padStart(2,'0')
+const date = (iso:string) => iso.replace(/-/g,'.')
+const km = (n:number) => n.toLocaleString('en-US',{maximumFractionDigits:1})
 
-function traceSmooth(c: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
-  if (pts.length < 2) return
-  c.beginPath()
-  c.moveTo(pts[0].x, pts[0].y)
-  if (pts.length === 2) { c.lineTo(pts[1].x, pts[1].y); return }
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1]
-    c.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2)
+export function posterStats(days:DayPlan[]) {
+  const points = days.flatMap(d => d.waypoints)
+  const segments = days.map(({waypoints}) =>
+    waypoints.slice(1).map((point, i) => haversineKm(waypoints[i], point)))
+  const dayKm = segments.map(distances => distances.reduce((sum, n) => sum+n, 0))
+  return {
+    count: points.length,
+    checked: points.filter(w => w.checkedIn).length,
+    scheduled: points.filter(w => w.timeConstraint.type !== 'none').length,
+    longest: Math.max(0, ...segments.flat()),
+    segments,
+    dayKm,
+    total: dayKm.reduce((sum, n) => sum+n, 0)
   }
-  c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
 }
 
-function pickScaleBar(pxPerDeg: number): { km: number; px: number; label: string } {
-  const pxPerKm = pxPerDeg / 111.32
-  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]
-  for (const km of steps) {
-    const px = km * pxPerKm
-    if (px >= 56 && px <= 150) return { km, px, label: km < 1 ? `${km * 1000} m` : `${km} km` }
-  }
-  const km = pxPerKm > 0 ? Math.max(0.1, +(90 / pxPerKm).toFixed(1)) : 1
-  return { km, px: 90, label: `${km} km` }
+async function iconImage(key:GtaIconKey, color:string) {
+  const body = (GTA_ICONS[key] ?? GTA_ICONS.custom).svgBody
+    .replace(/stroke="#0A0C0F"/g,'stroke="none"')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="88" height="88" style="color:${color}">${body}</svg>`
+  const image = new Image()
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  try { await image.decode(); return image } catch { return null }
 }
 
-function drawRouteThumbnail(
-  c: CanvasRenderingContext2D,
-  box: { x: number; y: number; w: number; h: number },
-  days: DayPlan[],
-  city: string,
-  totalKm: string,
-  dark: boolean
-) {
-  const allWps: Waypoint[] = days.flatMap(d => d.waypoints)
-  const { x, y, w, h } = box
+export async function renderPoster({stop,days,night,notes,checkins}:PosterOptions) {
+  const paper = night ? '#111f30' : '#f9f6ed'
+  const ink = night ? '#fff5da' : '#163738'
+  const muted = night ? '#adbfd0' : '#566b68'
+  const rule = night ? '#334457' : '#d5d5c8'
+  const accent = night ? '#ffc791' : '#bf4829'
+  const done = night ? '#82dcc2' : '#117561'
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('浏览器无法创建海报画布')
+  const c = ctx
+  const stats = posterStats(days)
+  const keys = new Set(days.flatMap(d => d.waypoints.map(w => w.iconKey)))
+  const icons = new Map(await Promise.all([...keys].map(async k => [k,await iconImage(k,muted)] as const)))
+  const font = (px:number,weight:number,family = sans) => { c.font = weight+' '+px+'px '+family }
 
-  c.save()
-  rr(c, x, y, w, h, 30)
-  const bg = c.createLinearGradient(x, y, x + w, y + h)
-  if (dark) { bg.addColorStop(0, '#0B101B'); bg.addColorStop(0.55, '#111827'); bg.addColorStop(1, '#090D16') }
-  else { bg.addColorStop(0, '#F8FAFC'); bg.addColorStop(0.55, '#EEF2F7'); bg.addColorStop(1, '#E2E8F0') }
-  c.fillStyle = bg; c.fill()
-  c.clip()
-
-  // Subtle ambient glow & GPS grid
-  const rad = c.createRadialGradient(x + w * 0.5, y + h * 0.48, 20, x + w * 0.5, y + h * 0.48, w * 0.55)
-  rad.addColorStop(0, dark ? 'rgba(168,85,247,.18)' : 'rgba(168,85,247,.11)')
-  rad.addColorStop(0.6, dark ? 'rgba(56,189,248,.06)' : 'rgba(56,189,248,.04)')
-  rad.addColorStop(1, 'rgba(0,0,0,0)')
-  c.fillStyle = rad; c.fillRect(x, y, w, h)
-
-  c.strokeStyle = dark ? 'rgba(148,163,184,.07)' : 'rgba(15,23,42,.06)'
-  c.lineWidth = 1
-  c.beginPath()
-  for (let gx = x + 48; gx < x + w; gx += 48) { c.moveTo(gx, y); c.lineTo(gx, y + h) }
-  for (let gy = y + 48; gy < y + h; gy += 48) { c.moveTo(x, gy); c.lineTo(x + w, gy) }
-  c.stroke()
-
-  // Subtle decorative topographic rings
-  c.strokeStyle = dark ? 'rgba(148,163,184,.06)' : 'rgba(15,23,42,.05)'
-  c.lineWidth = 1.5
-  for (const r of [110, 195, 285]) {
-    c.beginPath(); c.arc(x + w * 0.5, y + h * 0.5, r, 0, Math.PI * 2); c.stroke()
+  function text(value:string,x:number,y:number,px:number,weight=500,color=ink,family=sans,align:CanvasTextAlign='left') {
+    font(px,weight,family)
+    c.textAlign = align
+    c.fillStyle = color
+    c.fillText(value,x,y)
   }
-
-  if (!allWps.length) {
-    c.fillStyle = dark ? 'rgba(248,250,252,.45)' : 'rgba(15,23,42,.45)'
-    c.font = `600 24px ${SANS}`; c.textAlign = 'center'
-    c.fillText('暂无路线坐标，添加地点后自动生成轨迹图', x + w / 2, y + h / 2 + 8)
-    c.textAlign = 'left'
-  } else {
-    const lngs = allWps.map(p => p.lng), lats = allWps.map(p => p.lat)
-    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs)
-    const minLat = Math.min(...lats), maxLat = Math.max(...lats)
-    const cLng = (minLng + maxLng) / 2, cLat = (minLat + maxLat) / 2
-    const cosLat = Math.cos((cLat * Math.PI) / 180)
-    const spanX = Math.max((maxLng - minLng) * cosLat, 0.008)
-    const spanY = Math.max(maxLat - minLat, 0.006)
-    const padX = 112, padTop = 94, padBottom = 104
-    const innerW = w - padX * 2, innerH = h - padTop - padBottom
-    const pxPerDeg = Math.min(innerW / spanX, innerH / spanY)
-    const ox = x + w / 2, oy = y + padTop + innerH / 2
-    const proj = (wp: Waypoint) => ({
-      x: ox + (wp.lng - cLng) * cosLat * pxPerDeg,
-      y: oy - (wp.lat - cLat) * pxPerDeg,
-      wp
-    })
-
-    const multiDay = days.length > 1
-    const placedLabels: { x: number; y: number; w: number; h: number }[] = []
-
-    // Draw each day's GPS track
-    days.forEach((day, dIdx) => {
-      const pts = day.waypoints.map(proj)
-      if (!pts.length) return
-      const col = multiDay ? DAY_COLORS[dIdx % DAY_COLORS.length] : '#A855F7'
-
-      if (pts.length > 1) {
-        c.save(); c.lineCap = c.lineJoin = 'round'
-        // Outer neon glow
-        traceSmooth(c, pts)
-        c.shadowColor = col; c.shadowBlur = 26
-        c.strokeStyle = dark ? 'rgba(168,85,247,.34)' : 'rgba(124,58,237,.22)'
-        c.lineWidth = 22; c.stroke()
-        c.shadowBlur = 0
-
-        // Dark contrast halo
-        c.strokeStyle = dark ? 'rgba(8,11,18,.9)' : 'rgba(255,255,255,.92)'
-        c.lineWidth = 14; c.stroke()
-
-        // Main running-app gradient stroke
-        const grad = c.createLinearGradient(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y)
-        if (multiDay) {
-          grad.addColorStop(0, col); grad.addColorStop(1, col)
-        } else {
-          grad.addColorStop(0, '#34D399')
-          grad.addColorStop(0.5, '#A855F7')
-          grad.addColorStop(1, '#38BDF8')
-        }
-        c.strokeStyle = grad; c.lineWidth = 8; c.stroke()
-
-        // Inner bright highlight core
-        c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 2; c.stroke()
-        c.restore()
+  function line(x:number,y:number,x2:number,y2:number,color=rule,thickness=1.5) {
+    c.strokeStyle = color; c.lineWidth = thickness
+    c.beginPath(); c.moveTo(x,y); c.lineTo(x2,y2); c.stroke()
+  }
+  function lines(value:string,max:number,px:number,weight:number) {
+    font(px,weight)
+    const out:string[] = []
+    let row = ''
+    for(const ch of value.trim()){
+      if(row && c.measureText(row+ch).width>max){out.push(row); row=''}
+      row+=ch
+    }
+    if(row) out.push(row)
+    // Balance the last two lines when wrapping would leave an orphan character.
+    const end = out.length-1
+    if (end>0 && Array.from(out[end]).length<4) {
+      const chars = Array.from(out[end-1]+out[end])
+      const split = Math.ceil(chars.length/2)
+      const tail = chars.slice(split).join('')
+      if (c.measureText(tail).width<=max) {
+        out[end-1] = chars.slice(0,split).join('')
+        out[end] = tail
       }
-
-      // Draw waypoint dots & non-overlapping labels
-      pts.forEach((pt, idx) => {
-        const isFirst = idx === 0, isLast = idx === pts.length - 1 && pts.length > 1
-        const dotColor = isFirst ? '#10B981' : isLast ? '#FB7185' : col
-
-        c.save()
-        if (isFirst || isLast) {
-          c.beginPath(); c.arc(pt.x, pt.y, 24, 0, Math.PI * 2)
-          c.fillStyle = isFirst ? 'rgba(16,185,129,.22)' : 'rgba(251,113,133,.22)'; c.fill()
-        }
-        c.beginPath(); c.arc(pt.x, pt.y, isFirst || isLast ? 15 : 12.5, 0, Math.PI * 2)
-        c.fillStyle = dotColor; c.fill()
-        c.lineWidth = 3; c.strokeStyle = dark ? '#0B101B' : '#FFFFFF'; c.stroke()
-
-        c.fillStyle = '#FFFFFF'; c.font = `800 ${isFirst || isLast ? 14 : 13}px ${MONO}`; c.textAlign = 'center'
-        c.fillText(String(idx + 1), pt.x, pt.y + 5)
-        c.restore()
-
-        // Smart compact label pill (prioritize start/end, skip overlaps)
-        const shortName = pt.wp.name.length > 8 ? `${pt.wp.name.slice(0, 7)}…` : pt.wp.name
-        c.font = `700 17px ${SANS}`
-        const lw = Math.ceil(c.measureText(shortName).width) + 22, lh = 28
-        const candidates = [
-          { lx: pt.x - lw / 2, ly: pt.y - 44 },
-          { lx: pt.x - lw / 2, ly: pt.y + 20 },
-          { lx: pt.x + 20, ly: pt.y - lh / 2 },
-          { lx: pt.x - lw - 20, ly: pt.y - lh / 2 }
-        ]
-        for (const cand of candidates) {
-          const lx = Math.max(x + 24, Math.min(x + w - lw - 24, cand.lx))
-          const ly = Math.max(y + 62, Math.min(y + h - lh - 68, cand.ly))
-          const overlaps = placedLabels.some(b => !(lx + lw + 6 < b.x || lx > b.x + b.w + 6 || ly + lh + 4 < b.y || ly > b.y + b.h + 4))
-          if (!overlaps) {
-            placedLabels.push({ x: lx, y: ly, w: lw, h: lh })
-            rr(c, lx, ly, lw, lh, 14)
-            c.fillStyle = dark ? 'rgba(11,16,27,.82)' : 'rgba(255,255,255,.9)'; c.fill()
-            c.strokeStyle = dark ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.12)'; c.lineWidth = 1.2; c.stroke()
-            c.fillStyle = dark ? '#F8FAFC' : '#0F172A'; c.textAlign = 'center'
-            c.fillText(shortName, lx + lw / 2, ly + 19.5)
-            c.textAlign = 'left'
-            break
-          }
-        }
-      })
+    }
+    return out
+  }
+  const column = 383, nameX = column + 106
+  const chapters = days.map(day => {
+    const heading = lines(day.title,738,43,650)
+    const rows = day.waypoints.map(w => {
+      const checked = checkins && w.checkedIn
+      const time = checked ? '✓ '+(w.checkedInAt || '打卡') : w.timeConstraint.label
+      font(26,600)
+      const timeWidth = time ? c.measureText(time).width + 24 : 0
+      const name = lines(w.name,right-nameX-timeWidth,32,600)
+      const note = notes && w.note ? lines(w.note,638,26,400) : []
+      if(note.length>2) note[1] = Array.from(note[1]).slice(0,-1).join('')+'…'
+      const info = note.slice(0,2)
+      return {w,name,info,checked,time,height:46+name.length*44+info.length*36}
     })
+    const diagramHeight = days.length>1 ? 505 : 215+stats.segments[0].length*46
+    const rowHeight = rows.length ? rows.reduce((sum,r)=>sum+r.height,0) : 64
+    const height = Math.max(rows.length>1 ? diagramHeight : 0, 91+heading.length*57+rowHeight)
+    return {day,heading,rows,height}
+  })
+  const bodyTop = stats.count ? 898 : 560
+  const height = bodyTop + chapters.reduce((sum,d)=>sum+d.height,0) + 112
+  // Bound peak memory on long trips, including mobile devices with limited canvas area.
+  const scale = Math.min(1.5, Math.sqrt(14_000_000/(width*height)), 15_900/height)
+  canvas.width = Math.round(width*scale)
+  canvas.height = Math.ceil(height*scale)
+  c.scale(scale,scale)
+  c.fillStyle = paper; c.fillRect(0,0,width+2,height+2)
+  const map = paintOverview(c,days,night)
+  c.textBaseline='alphabetic'
+  c.fillStyle=ink
+  c.fill(new Path2D('M70 78L87 49H97L80 78Z M86 78L98 57L111 78H102L98 71L94 78Z'))
+  text('RoadBook',120,78,34,750,ink,'Arial,sans-serif')
+  const first = days[0], last = days[days.length-1]
+  const period = days.length === 1 ? date(first.date) : date(first.date)+'   —   '+date(last.date)
+  text(period,right,77,28,550,ink,sans,'right')
+  line(margin,108,right,108,night?'#ffffff50':'#17383950')
+  font(130,700,serif)
+  const titleSize = Math.min(130,130*402/Math.max(1,c.measureText(stop.name).width))
+  text(stop.name,margin-4,255,titleSize,700,ink,serif)
+  text(stop.title,margin+4,320,35,500)
 
-    // Bottom-left scale bar & north indicator
-    const sb = pickScaleBar(pxPerDeg)
-    const sbx = x + 32, sby = y + h - 34
+  if (map) {
+    const x = map.wide ? 730 : margin, y = map.wide ? 151 : 400
+    if (days.length>1) {
+      days.forEach((day,i) => {
+        const left = x+i%3*139, top = y+Math.floor(i/3)*42
+        line(left,top-7,left+26,top-7,dayColor(i,night),6)
+        text('Day '+pad(day.dayIndex),left+36,top,23,600)
+      })
+    }
+    if (map.scale && map.scale < 1e6) {
+      const pxPerKm = map.scale/111.195
+      const magnitude = 10**Math.floor(Math.log10(160/pxPerKm))
+      const unit = [5,2,1].find(n => magnitude*n*pxPerKm<=160) || 1
+      const length = unit*magnitude
+      const baseline = map.wide ? 248 : 638
+      const left = map.wide ? 553 : margin+66
+      const end = left + length*pxPerKm
+      line(left,baseline,end,baseline,ink,3)
+      for(const tick of [left,end]) line(tick,baseline-7,tick,baseline+2,ink,3)
+      text(length<1 ? Math.round(length*1000)+' m' : km(length)+' km',left,baseline-18,21,600)
+      c.save()
+      c.translate(left-46,baseline-14)
+      text('N',0,-24,19,750,ink,sans,'center')
+      c.fillStyle=ink
+      c.fill(new Path2D('M0 -17L-11 15L0 9L11 15Z'))
+      c.restore()
+    }
+    line(0,698,width,698,rule)
+  }
+
+  const figures = [
+    ['沿途地点',String(stats.count)],
+    checkins ? ['已打卡',String(stats.checked)] : ['已安排时间',String(stats.scheduled)],
+    ['直线里程 · km',km(stats.total)]
+  ]
+  if (days.length>1) figures.unshift(['行程天数',String(days.length)])
+  else figures.splice(2,0,['最长一段 · km',stats.count>1 ? km(stats.longest) : '—'])
+  for (const [i,[label,value]] of figures.entries()) {
+    const x = [70,312,550,851][i]
+    text(label,x,bodyTop-131,26,500,muted)
+    font(61,550,serif)
+    const size = Math.min(61,61*277/Math.max(1,c.measureText(value).width))
+    text(value,x,bodyTop-57,size,550,ink,serif)
+  }
+  line(margin,bodyTop-5,right,bodyTop-5,ink,2)
+
+  function diagram(day:DayPlan,top:number,color:string) {
+    const pts = projectRoute(day.waypoints,228)
     c.save()
-    c.strokeStyle = dark ? 'rgba(248,250,252,.55)' : 'rgba(15,23,42,.5)'
-    c.lineWidth = 2
+    c.translate(margin+18,top)
+    c.fillStyle=night?'#3e5368':'#c4cdc2'
+    for(let x=0;x<=228;x+=19) for(let y=0;y<=228;y+=19) c.fillRect(x,y,2.6,2.6)
+    c.lineJoin='round'
     c.beginPath()
-    c.moveTo(sbx, sby - 6); c.lineTo(sbx, sby); c.lineTo(sbx + sb.px, sby); c.lineTo(sbx + sb.px, sby - 6)
-    c.stroke()
-    c.fillStyle = dark ? 'rgba(248,250,252,.65)' : 'rgba(15,23,42,.62)'
-    c.font = `700 15px ${MONO}`; c.fillText(sb.label, sbx + sb.px + 10, sby + 2)
+    pts.forEach(p=>c.lineTo(p.x,p.y))
+    c.strokeStyle=color; c.lineWidth=5; c.stroke()
+    const numbers = placeNumbers(pts,228)
+    for(const [i,p] of numbers.entries()) {
+      const actual = pts[i]
+      if (p.x!==actual.x || p.y!==actual.y) line(p.x,p.y,actual.x,actual.y,muted,2)
+    }
+    for(const [i,p] of numbers.entries()){
+      c.fillStyle=i===0 || i===pts.length-1 ? color : ink
+      c.beginPath(); c.arc(p.x,p.y,16,0,Math.PI*2); c.fill()
+      text(String(i+1),p.x,p.y+7,20,650,paper,sans,'center')
+    }
     c.restore()
   }
 
-  // Top-left city & track badge (or day color legend in multi-day mode)
-  rr(c, x + 26, y + 22, 168, 36, 18)
-  c.fillStyle = dark ? 'rgba(255,255,255,.08)' : 'rgba(15,23,42,.07)'; c.fill()
-  c.fillStyle = '#34D399'; c.beginPath(); c.arc(x + 46, y + 40, 5, 0, Math.PI * 2); c.fill()
-  c.fillStyle = dark ? '#F8FAFC' : '#0F172A'; c.font = `700 17px ${SANS}`
-  c.fillText(`${city} · 路线轨迹`, x + 60, y + 46, 122)
-
-  if (days.length > 1) {
-    let lx = x + 206
-    c.font = `700 15px ${MONO}`
-    days.slice(0, 5).forEach((d, i) => {
-      const col = DAY_COLORS[i % DAY_COLORS.length]
-      c.fillStyle = col; c.beginPath(); c.arc(lx + 6, y + 40, 5, 0, Math.PI * 2); c.fill()
-      c.fillStyle = dark ? 'rgba(248,250,252,.78)' : 'rgba(15,23,42,.74)'
-      c.fillText(`D${d.dayIndex}`, lx + 17, y + 45)
-      lx += 54
+  function drawLegs(y:number) {
+    text('分段距离 · km',margin,y+186,24,550,muted)
+    stats.segments[0].forEach((n,i)=>{
+      const top = y+233+i*46
+      text(pad(i+1)+'–'+pad(i+2),margin,top,21,600,muted)
+      line(margin+76,top-7,margin+178,top-7,rule,7)
+      if (n>0) line(margin+76,top-7,margin+76+102*n/stats.longest,top-7,n===stats.longest?accent:muted,7)
+      text(km(n),margin+276,top,22,600,ink,sans,'right')
     })
   }
-
-  // Top-right compass N
-  c.fillStyle = dark ? 'rgba(248,250,252,.45)' : 'rgba(15,23,42,.42)'
-  c.font = `800 16px ${MONO}`; c.textAlign = 'right'
-  c.fillText('N ▲', x + w - 28, y + 45)
-
-  // Bottom-right running-app style big distance stat
-  c.textAlign = 'right'
-  c.fillStyle = dark ? '#F8FAFC' : '#0F172A'; c.font = `900 44px ${MONO}`
-  c.fillText(totalKm, x + w - 88, y + h - 26)
-  c.fillStyle = '#A855F7'; c.font = `800 20px ${MONO}`
-  c.fillText('KM', x + w - 30, y + h - 28)
-  c.textAlign = 'left'
-
-  c.restore()
-
-  // Crisp outer border on top of clipped thumbnail
-  rr(c, x, y, w, h, 30)
-  c.strokeStyle = dark ? 'rgba(192,132,252,.32)' : 'rgba(124,58,237,.22)'
-  c.lineWidth = 2; c.stroke()
-}
-
-export async function generateMissionPosterDataUrl(opt: {
-  trip: Trip; stop: RegionStop; mode: 'single' | 'all'; activeDay: DayPlan; theme: 'dark' | 'light'
-}): Promise<string> {
-  const { trip, stop, mode, activeDay, theme } = opt
-  const dark = theme === 'dark'
-  const days = mode === 'single' ? [activeDay] : stop.days
-  const pts = days.reduce((s, d) => s + d.waypoints.length, 0)
-  const W = 1080, headH = 248, thumbH = 480, dayH = 92, rowH = 152
-  const H = Math.max(mode === 'single' ? 1740 : 1920, headH + thumbH + 170 + days.length * dayH + Math.max(pts, 2) * rowH + 80)
-
-  const cv = document.createElement('canvas')
-  cv.width = W; cv.height = H
-  const c = cv.getContext('2d')!
-
-  const g = c.createLinearGradient(0, 0, W, H)
-  const stops = dark ? ['#0D1117', '#121824', '#090C11'] : ['#EEF2F6', '#E4EBF2', '#DCE5EE']
-  stops.forEach((col, i) => g.addColorStop(i * 0.5, col))
-  c.fillStyle = g; c.fillRect(0, 0, W, H)
-
-  c.strokeStyle = dark ? 'rgba(255,255,255,.04)' : 'rgba(15,23,42,.05)'; c.lineWidth = 1.5
-  c.beginPath()
-  for (let x = 0; x <= W; x += 64) { c.moveTo(x, 0); c.lineTo(x, H) }
-  for (let y = 0; y <= H; y += 64) { c.moveTo(0, y); c.lineTo(W, y) }
-  c.stroke()
-
-  const fg = dark ? '#F8FAFC' : '#0F172A'
-  const fg2 = dark ? 'rgba(248,250,252,.62)' : 'rgba(15,23,42,.62)'
-  const glass = dark ? 'rgba(22,27,36,.76)' : 'rgba(255,255,255,.78)'
-  const stroke = dark ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.12)'
-
-  // Header card
-  rr(c, 56, 48, W - 112, 174, 30)
-  c.fillStyle = glass; c.fill(); c.strokeStyle = stroke; c.lineWidth = 2; c.stroke()
-
-  const headInnerW = W - 112 - 80
-  c.fillStyle = '#A855F7'; c.font = `800 21px ${SANS}`
-  c.fillText(`ROADBOOK · ${stop.name}${stop.scope === 'province' ? ' (省级)' : ''}`, 96, 100, headInnerW)
-  c.fillStyle = fg; c.font = `800 42px ${SANS}`
-  c.fillText(mode === 'single' ? `Day ${activeDay.dayIndex} · ${activeDay.title}` : (stop.title || `${stop.name}行程`), 96, 156, headInnerW)
-
-  const totalKm = days.reduce((s, d) => s + totalRouteDistanceKm(d.waypoints), 0).toFixed(1)
-  const done = days.reduce((s, d) => s + d.waypoints.filter(w => w.checkedIn).length, 0)
-  const firstDate = stop.days[0]?.date || ''
-  const lastDate = stop.days[stop.days.length - 1]?.date || ''
-  const dateLbl =
-    mode === 'single'
-      ? activeDay.date
-      : !lastDate || firstDate === lastDate
-        ? firstDate
-        : firstDate.slice(0, 4) === lastDate.slice(0, 4)
-          ? `${firstDate} ~ ${lastDate.slice(5)}`
-          : `${firstDate} ~ ${lastDate}`
-  const metaLine = `${dateLbl}  ·  ${pts} 个地点  ·  ${totalKm} km  ·  已打卡 ${done}/${pts}`
-  let metaSize = 22
-  c.fillStyle = fg2
-  c.font = `600 ${metaSize}px ${SANS}`
-  while (metaSize > 16 && c.measureText(metaLine).width > headInnerW) {
-    metaSize -= 1
-    c.font = `600 ${metaSize}px ${SANS}`
-  }
-  c.fillText(metaLine, 96, 198, headInnerW)
-
-  // Running-app style GPS route thumbnail
-  drawRouteThumbnail(c, { x: 56, y: headH, w: W - 112, h: thumbH }, days, stop.name, totalKm, dark)
-
-  const imgs = new Map<string, HTMLImageElement>(), uniq = new Map<string, [GtaIconKey, boolean]>()
-  for (const d of days) for (const wp of d.waypoints) uniq.set(`${wp.iconKey}_${+wp.checkedIn}`, [wp.iconKey, wp.checkedIn])
-  await Promise.all([...uniq].map(async ([k, [ik, ok]]) => { try { imgs.set(k, await loadSvg(ik, ok)) } catch {} }))
-
-  let y = headH + thumbH + 34
-  for (const day of days) {
-    rr(c, 56, y, W - 112, 60, 20)
-    c.fillStyle = dark ? 'rgba(168,85,247,.16)' : 'rgba(168,85,247,.12)'; c.fill()
-    c.strokeStyle = 'rgba(168,85,247,.45)'; c.lineWidth = 2; c.stroke()
-    c.fillStyle = dark ? '#E9D5FF' : '#6B21A8'; c.font = `800 25px ${SANS}`
-    c.fillText(`Day ${day.dayIndex} · ${day.date} · ${day.title}`, 86, y + 39, W - 112 - 210)
-    c.textAlign = 'right'; c.font = `800 24px ${MONO}`; c.fillText(`${totalRouteDistanceKm(day.waypoints)} km`, W - 86, y + 39); c.textAlign = 'left'
-    y += dayH
-
-    const cs = day.waypoints.map((wp, i) => ({ x: i % 2 ? 270 : 190, y: y + i * rowH + 60, wp }))
-    if (cs.length > 1) {
-      c.save(); c.lineCap = c.lineJoin = 'round'
-      c.beginPath(); c.moveTo(cs[0].x, cs[0].y)
-      for (let i = 0; i < cs.length - 1; i++) {
-        const a = cs[i], b = cs[i + 1], my = (a.y + b.y) / 2
-        c.bezierCurveTo(a.x, my, b.x, my, b.x, b.y)
-      }
-      c.strokeStyle = '#0A0C0F'; c.lineWidth = 16; c.stroke()
-      c.strokeStyle = '#A855F7'; c.lineWidth = 9; c.stroke()
-      for (let i = 0; i < cs.length - 1; i++) {
-        if (cs[i].wp.checkedIn && cs[i + 1].wp.checkedIn) {
-          const a = cs[i], b = cs[i + 1], my = (a.y + b.y) / 2
-          c.beginPath(); c.moveTo(a.x, a.y); c.bezierCurveTo(a.x, my, b.x, my, b.x, b.y)
-          c.strokeStyle = '#34D399'; c.lineWidth = 9; c.stroke()
-        }
-      }
-      c.restore()
+  let y = bodyTop
+  for (const [index,{day,heading,rows,height:chapterHeight}] of chapters.entries()) {
+    const bottom = y + chapterHeight
+    const color = dayColor(index,night)
+    text('DAY   '+pad(day.dayIndex),margin,y+78,36,750,color)
+    text(date(day.date),margin,y+124,27,500,muted)
+    if(days.length===1 && rows.length>1) drawLegs(y)
+    if(days.length>1 && rows.length>1) {
+      diagram(day,y+168,color)
+      text(km(stats.dayKm[index])+' km',margin,y+462,30,600,muted,serif)
     }
-
-    cs.forEach(({ x, y: py, wp }, i) => {
-      c.save()
-      c.beginPath(); c.arc(x, py, 40, 0, Math.PI * 2)
-      c.fillStyle = wp.checkedIn ? (dark ? 'rgba(16,185,129,.22)' : 'rgba(16,185,129,.16)') : (dark ? 'rgba(15,23,42,.85)' : 'rgba(255,255,255,.92)')
-      c.fill(); c.lineWidth = 4; c.strokeStyle = wp.checkedIn ? '#34D399' : '#0A0C0F'; c.stroke()
-      const im = imgs.get(`${wp.iconKey}_${+wp.checkedIn}`)
-      if (im) c.drawImage(im, x - 26, py - 26, 52, 52)
-      c.beginPath(); c.arc(x - 30, py - 28, 15, 0, Math.PI * 2); c.fillStyle = '#0A0C0F'; c.fill()
-      c.fillStyle = '#FFF'; c.font = `800 17px ${MONO}`; c.textAlign = 'center'
-      c.fillText(String(i + 1), x - 30, py - 22)
-      c.restore()
-
-      const cx = 360, cw = W - cx - 56, cy = py - 52
-      rr(c, cx, cy, cw, 108, 24)
-      c.fillStyle = glass; c.fill(); c.strokeStyle = wp.checkedIn ? 'rgba(52,211,153,.55)' : stroke; c.lineWidth = 2; c.stroke()
-      c.fillStyle = fg; c.font = `700 29px ${SANS}`; c.fillText(wp.name, cx + 26, cy + 43, cw - (wp.checkedIn ? 186 : 48))
-
-      const meta = [(GTA_ICONS[wp.iconKey] || GTA_ICONS.custom).name, wp.isStart ? '起点' : wp.isEnd ? '终点' : '', formatTimeConstraintBadge(wp.timeConstraint), wp.note].filter(Boolean).join('  ·  ')
-      c.fillStyle = fg2; c.font = `500 20px ${SANS}`
-      c.fillText(meta.length > 36 ? `${meta.slice(0, 35)}…` : meta, cx + 26, cy + 82, cw - 48)
-
-      if (wp.checkedIn) {
-        const sw = 144
-        rr(c, cx + cw - sw - 18, cy + 16, sw, 36, 18)
-        c.fillStyle = 'rgba(16,185,129,.22)'; c.fill(); c.strokeStyle = '#34D399'; c.lineWidth = 2; c.stroke()
-        c.fillStyle = dark ? '#6EE7B7' : '#047857'; c.font = `700 17px ${MONO}`; c.textAlign = 'center'
-        c.fillText(`✓ ${wp.checkedInAt || '已打卡'}`, cx + cw - sw / 2 - 18, cy + 40); c.textAlign = 'left'
-      }
-    })
-    y += day.waypoints.length * rowH + 24
+    const x = column
+    for(const [i,h] of heading.entries()) text(h,x,y+80+i*57,43,650)
+    let cursor = y+57+heading.length*57
+    if (!rows.length) text('自由安排',x,cursor+37,28,400,muted)
+    for(const [i,{w,name,info,checked,time,height:rowHeight}] of rows.entries()) {
+      line(x,cursor,right,cursor)
+      const baseline = cursor+56
+      text(pad(i+1),x,baseline,26,600,muted)
+      const icon = icons.get(w.iconKey)
+      if(icon) c.drawImage(icon,x+48,baseline-34,40,40)
+      name.forEach((s,j)=>text(s,nameX,baseline+j*44,32,600))
+      if (time) text(time,right,baseline,26,600,checked?done:muted,sans,'right')
+      info.forEach((s,j)=>text(s,nameX,baseline+name.length*44+j*36,26,400,muted))
+      cursor+=rowHeight
+    }
+    y = bottom
+    line(margin,y,right,y,ink,2)
   }
-
-  c.fillStyle = fg2; c.font = `600 19px ${MONO}`; c.textAlign = 'center'
-  c.fillText('GENERATED BY ROADBOOK · ROUTE POSTER', W / 2, H - 48)
-  return cv.toDataURL('image/png', 1)
+  text('R O A D B O O K    /    旅行手记',margin,y+66,22,650,muted)
+  const legend = checkins && stats.checked ? '按地点顺序连线   ·   ✓ 已打卡' : '按地点顺序连线'
+  if (stats.count>1) text(legend,right,y+66,23,450,muted,sans,'right')
+  const data = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob =>
+    blob ? resolve(blob) : reject(new Error('海报生成失败，请尝试单日导出')), 'image/png'))
+  const result = {data,width:canvas.width,height:canvas.height}
+  canvas.width=canvas.height=0
+  return result
 }
