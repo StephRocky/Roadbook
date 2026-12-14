@@ -41,3 +41,17 @@ pnpm-debug.log*
 .AppleDouble
 .LSOverride
 ._*
+
+# >>> ai-workflow managed start >>>
+# AI_Workflow 受管忽略项（由 wf sync 自动维护）
+.ai-tasks/
+docs/wip/*
+!docs/wip/README.md
+docs/archive/*
+!docs/archive/README.md
+/.ai-workflow/
+/.ai-workflow.lock
+/.ai-workflow.__txn-*/
+/.ai-project.local.yaml
+/.ai-overrides.local/
+# <<< ai-workflow managed end <<<

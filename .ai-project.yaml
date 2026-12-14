@@ -1,0 +1,5 @@
+# AI_Workflow 项目配置（入 Git；本机个人覆写请放 .ai-project.local.yaml）
+schema_version: 2
+workflow_enabled: true
+pack:
+  source: file:../AI_workflow_pack/packs/software-dev
