@@ -1,7 +1,7 @@
 <template>
   <span
     class="gta-blip-wrap"
-    :class="{ checked, active }"
+    :class="{ checked, active, stamp: stamps }"
     :style="{
       width: `${size}px`,
       height: `${size}px`,
@@ -22,7 +22,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { GTA_ICONS } from './icons'
+import { stamps } from '@/core/support'
+import { displayIcon } from './icons'
 import type { GtaIconKey } from '@/core/types'
 
 const props = withDefaults(defineProps<{
@@ -38,7 +39,7 @@ const props = withDefaults(defineProps<{
   showBadge: false
 })
 
-const spec = computed(() => GTA_ICONS[props.iconKey] || GTA_ICONS.custom)
+const spec = computed(() => displayIcon(props.iconKey, stamps.value))
 </script>
 
 <style scoped>
@@ -60,6 +61,12 @@ const spec = computed(() => GTA_ICONS[props.iconKey] || GTA_ICONS.custom)
 
 .gta-blip-wrap.checked .gta-blip-svg {
   filter: drop-shadow(0 0 9px var(--blip-glow)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
+}
+
+.gta-blip-wrap.stamp .gta-blip-svg {
+  background: #192c32;
+  border-radius: 50%;
+  filter: none;
 }
 
 .gta-blip-wrap.active {

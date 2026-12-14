@@ -1,4 +1,4 @@
-import { GTA_ICONS } from '@/assets/gta-icons/icons'
+import { displayIcon } from '@/assets/gta-icons/icons'
 import { haversineKm } from '@/core/geo'
 import type { DayPlan, GtaIconKey, RegionStop } from '@/core/types'
 import { dayColor, paintOverview, placeNumbers, projectRoute } from './posterRoute'
@@ -7,6 +7,8 @@ export interface PosterOptions {
   stop: RegionStop
   days: DayPlan[]
   night: boolean
+  postcard?: boolean
+  stamps?: boolean
   notes: boolean
   checkins: boolean
 }
@@ -34,8 +36,8 @@ export function posterStats(days:DayPlan[]) {
   }
 }
 
-async function iconImage(key:GtaIconKey, color:string) {
-  const body = (GTA_ICONS[key] ?? GTA_ICONS.custom).svgBody
+async function iconImage(key:GtaIconKey, color:string, stamps:boolean) {
+  const body = displayIcon(key, stamps).svgBody
     .replace(/stroke="#0A0C0F"/g,'stroke="none"')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="88" height="88" style="color:${color}">${body}</svg>`
   const image = new Image()
@@ -43,7 +45,35 @@ async function iconImage(key:GtaIconKey, color:string) {
   try { await image.decode(); return image } catch { return null }
 }
 
-export async function renderPoster({stop,days,night,notes,checkins}:PosterOptions) {
+// Draw the illustrated letterhead above the route, outside its label collision bounds.
+function coastLetterhead(c: CanvasRenderingContext2D) {
+  c.save()
+  c.fillStyle='#193f46'
+  c.fillRect(0,0,width,160)
+  c.fillStyle='#ffe4bd'
+  c.font='600 45px '+serif
+  c.fillText('海 岸 邮 笺',margin,74)
+  c.font='550 20px '+sans
+  c.fillText('R O A D B O O K    /    A I R   M A I L',margin,120)
+  c.translate(960,16)
+  c.fillRect(0,0,170,126)
+  c.fillStyle='#ef8051'
+  c.beginPath(); c.arc(104,54,35,0,2*Math.PI); c.fill()
+  c.fillStyle='#43767a'
+  c.fill(new Path2D('M7 79L48 42 109 88 163 59V119H7Z'))
+  c.fillStyle='#193f46'
+  c.fill(new Path2D('M7 89Q44 75 89 91T163 85V119H7Z'))
+  c.strokeStyle='#193f46'; c.lineWidth=5; c.setLineDash([7,4]); c.strokeRect(0,0,170,126)
+  c.strokeStyle='#ffdbab'; c.lineWidth=2; c.setLineDash([])
+  for(let i=0; i<4; i++) {
+    c.beginPath(); c.moveTo(-237,43+i*14)
+    c.bezierCurveTo(-160,0+i*14,-143,86+i*14,-60,43+i*14); c.stroke()
+  }
+  c.beginPath(); c.arc(-45,63,49,0,Math.PI*2); c.stroke()
+  c.restore()
+}
+
+export async function renderPoster({stop,days,night,notes,checkins,postcard=false,stamps=false}:PosterOptions) {
   const paper = night ? '#111f30' : '#f9f6ed'
   const ink = night ? '#fff5da' : '#163738'
   const muted = night ? '#adbfd0' : '#566b68'
@@ -56,7 +86,7 @@ export async function renderPoster({stop,days,night,notes,checkins}:PosterOption
   const c = ctx
   const stats = posterStats(days)
   const keys = new Set(days.flatMap(d => d.waypoints.map(w => w.iconKey)))
-  const icons = new Map(await Promise.all([...keys].map(async k => [k,await iconImage(k,muted)] as const)))
+  const icons = new Map(await Promise.all([...keys].map(async k => [k,await iconImage(k,muted,stamps)] as const)))
   const font = (px:number,weight:number,family = sans) => { c.font = weight+' '+px+'px '+family }
 
   function text(value:string,x:number,y:number,px:number,weight=500,color=ink,family=sans,align:CanvasTextAlign='left') {
@@ -111,13 +141,20 @@ export async function renderPoster({stop,days,night,notes,checkins}:PosterOption
     return {day,heading,rows,height}
   })
   const bodyTop = stats.count ? 898 : 560
-  const height = bodyTop + chapters.reduce((sum,d)=>sum+d.height,0) + 112
+  const letterHeight = postcard ? 160 : 0
+  const height = letterHeight + bodyTop + chapters.reduce((sum,d)=>sum+d.height,0) + 112
   // Bound peak memory on long trips, including mobile devices with limited canvas area.
   const scale = Math.min(1.5, Math.sqrt(14_000_000/(width*height)), 15_900/height)
   canvas.width = Math.round(width*scale)
   canvas.height = Math.ceil(height*scale)
   c.scale(scale,scale)
   c.fillStyle = paper; c.fillRect(0,0,width+2,height+2)
+  if (postcard) {
+    coastLetterhead(c)
+    c.translate(0,letterHeight)
+    c.save()
+    c.beginPath(); c.rect(0,0,width,height-letterHeight); c.clip()
+  }
   const map = paintOverview(c,days,night)
   c.textBaseline='alphabetic'
   c.fillStyle=ink
@@ -243,6 +280,13 @@ export async function renderPoster({stop,days,night,notes,checkins}:PosterOption
   text('R O A D B O O K    /    旅行手记',margin,y+66,22,650,muted)
   const legend = checkins && stats.checked ? '按地点顺序连线   ·   ✓ 已打卡' : '按地点顺序连线'
   if (stats.count>1) text(legend,right,y+66,23,450,muted,sans,'right')
+  if (postcard) {
+    c.restore()
+    for(let x=-10; x<width; x+=48) {
+      c.fillStyle=x%96===38 ? '#e67848' : '#26636b'
+      c.fillRect(x,height-letterHeight-12,34,12)
+    }
+  }
   const data = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob =>
     blob ? resolve(blob) : reject(new Error('海报生成失败，请尝试单日导出')), 'image/png'))
   const result = {data,width:canvas.width,height:canvas.height}

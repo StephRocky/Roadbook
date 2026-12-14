@@ -1,3 +1,4 @@
+import { stampBody } from './stamps'
 import type { GtaIconKey, IconCategory } from '@/core/types'
 
 export interface GtaIconSpec {
@@ -62,7 +63,12 @@ export function inferGtaIcon(name: string, note = ''): GtaIconKey {
   return GTA_ICON_LIST.find((s) => s.keywords.some((kw) => text.includes(kw.toLowerCase())))?.key || 'landmark'
 }
 
-export function buildStandaloneSvgString(key: GtaIconKey, checked = true, size = 44): string {
-  const s = GTA_ICONS[key] || GTA_ICONS.custom
+export function displayIcon(key: GtaIconKey, stamps: boolean): GtaIconSpec {
+  const spec = GTA_ICONS[key] || GTA_ICONS.custom
+  return stamps ? { ...spec, svgBody: stampBody(spec.key) } : spec
+}
+
+export function buildStandaloneSvgString(key: GtaIconKey, checked = true, size = 44, stamps = false): string {
+  const s = displayIcon(key, stamps)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 44 44" style="color:${checked ? s.accentColor : s.mutedColor}">${s.svgBody}</svg>`
 }

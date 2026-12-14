@@ -120,3 +120,23 @@ test('An empty or stationary itinerary does not invent a distance scale', () => 
     assert.ok(routes[0].every(p => Number.isFinite(p.x+p.y)))
   }
 })
+
+test('Gifts are restricted to loopback development and keep all 20 portable icon keys', async () => {
+  const { canPreviewSupport } = await core('support')
+  for (const host of ['localhost','127.0.0.1','[::1]']) {
+    assert.equal(canPreviewSupport(true, host),true)
+    assert.equal(canPreviewSupport(false, host),false)
+  }
+  for (const host of ['localhost.example.org','192.168.1.1','roadbook.net.cn']) {
+    assert.equal(canPreviewSupport(true, host),false)
+  }
+  const { GTA_ICON_LIST, buildStandaloneSvgString } = await vite.ssrLoadModule('/src/assets/gta-icons/icons.ts')
+  const stamps = GTA_ICON_LIST.map(({ key, svgBody }) => {
+    const svg = buildStandaloneSvgString(key,true,44,true)
+    assert.ok(buildStandaloneSvgString(key).includes(svgBody))
+    assert.match(svg,/stroke-dasharray/)
+    assert.doesNotMatch(svg,/undefined/)
+    return svg
+  })
+  assert.equal(new Set(stamps).size,20)
+})

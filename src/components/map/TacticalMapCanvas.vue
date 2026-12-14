@@ -32,12 +32,12 @@
       >
         <title>{{ m.wp.name }}</title>
         <g class="marker">
-          <circle v-if="idx === nextTargetIndex" r="25" fill="none" stroke="#bc94ff" stroke-width="2" class="pulse-circle" />
+          <circle v-if="idx === nextTargetIndex" r="25" fill="none" stroke="var(--pulse-color,#bc94ff)" stroke-width="2" class="pulse-circle" />
           <circle r="22" fill="#111218" stroke="#111218" stroke-width="4" />
-          <circle r="21" :fill="idx === nextTargetIndex ? '#9266ef' : '#15161b'" stroke-width="2.4" :stroke="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? '#dfcaff' : '#fcfcff'" />
+          <circle r="21" :fill="idx === nextTargetIndex ? 'var(--pin-color,#9266ef)' : '#15161b'" stroke-width="2.4" :stroke="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? 'var(--pulse-color,#dfcaff)' : '#fcfcff'" />
           <g transform="translate(-17,-17) scale(.775)" :style="{ color: m.wp.checkedIn ? '#51e6a6' : '#fff' }" v-html="m.icon.svgBody" />
           <g transform="translate(-17,-17)">
-            <circle r="10" :fill="m.wp.checkedIn ? '#51e6a6' : '#c4a4ff'" stroke="#111218" stroke-width="2" />
+            <circle r="10" :fill="m.wp.checkedIn ? '#51e6a6' : 'var(--pulse-color,#c4a4ff)'" stroke="#111218" stroke-width="2" />
             <text y="4" text-anchor="middle" font-size="11.5" font-weight="850" fill="#16141b">{{ idx+1 }}</text>
           </g>
           <path v-if="m.wp.checkedIn" d="M12 17l4 4 8-9" stroke="#51e6a6" stroke-width="3" fill="none" />
@@ -108,7 +108,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import Glyph from '@/components/Glyph.vue'
-import { GTA_ICONS } from '@/assets/gta-icons/icons'
+import { stamps, coast } from '@/core/support'
+import { displayIcon } from '@/assets/gta-icons/icons'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { isAmapValidCoord, isLosSantosCity } from '@/core/amapGuard'
 import type { CityVectorMap } from '@/core/cityMapData'
@@ -338,7 +339,7 @@ function getBakedLayer(cm: typeof compiledMap.value, theme: 'dark' | 'light'): H
 const waypointMeta = computed(() => props.waypoints.map(wp => {
   const name = wp.id.startsWith('wp_ls_') ? wp.name.split(/[（(]| & /)[0].trim() || wp.name : wp.name
   const label = name.length > 12 ? Array.from(name).slice(0,11).join('') + '…' : name
-  return { wp, icon: GTA_ICONS[wp.iconKey] || GTA_ICONS.custom, label, labelW: label.length * 12 + 20 }
+  return { wp, icon: displayIcon(wp.iconKey, stamps.value), label, labelW: label.length * 12 + 20 }
 }))
 const segmentKms = computed(() => props.waypoints.slice(1).map((wp,i) => haversineKm(props.waypoints[i],wp).toFixed(1)))
 const checkedSig = computed(() => props.waypoints.map(w => +w.checkedIn).join(''))
@@ -447,7 +448,7 @@ function drawFrame() {
     const compact = w < 860 || h <= 540
     for (const [i,s] of segs.entries()) {
       const done = props.waypoints[i].checkedIn && props.waypoints[i+1].checkedIn
-      const color = done ? '#4cebb2' : '#b58aff'
+      const color = done ? '#4cebb2' : coast.value ? '#ffab72' : '#b58aff'
       ctx.beginPath(); ctx.moveTo(s.p1.x, s.p1.y); ctx.bezierCurveTo(s.cp1x,s.cp1y,s.cp2x,s.cp2y,s.p2.x,s.p2.y)
       ctx.setLineDash(isReplaying.value ? [12,7] : [])
       ctx.strokeStyle = color + '36'; ctx.lineWidth = 14; ctx.stroke()
@@ -461,7 +462,7 @@ function drawFrame() {
       if ((!compact || cam.s > .65) && free) {
         ctx.fillStyle = '#14151bee'
         ctx.beginPath(); ctx.roundRect(-28,-10,56,20,8); ctx.fill()
-        ctx.fillStyle = done ? '#7df4cc' : '#e1d3ff'
+        ctx.fillStyle = done ? '#7df4cc' : coast.value ? '#ffdeba' : '#e1d3ff'
         ctx.fillText(segmentKms.value[i]+' km',0,0)
       } else {
         ctx.rotate(Math.atan2(dy+s.cp2y-s.cp1y,dx+s.cp2x-s.cp1x))
@@ -493,7 +494,7 @@ function drawFrame() {
 }
 
 const scheduleDraw = () => { if (drawRafId === null) drawRafId = requestAnimationFrame(drawFrame) }
-watch([compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
+watch([coast, compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
   const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = cam.s

@@ -20,8 +20,8 @@ function keydown(event: KeyboardEvent) {
     emit('dismiss')
   } else if (event.key === 'Tab') {
     const fields = Array.from(surface.value!.querySelectorAll<HTMLElement>(
-      'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],[tabindex="0"]'
-    )).filter(el => el.tabIndex >= 0 && el.getClientRects().length)
+      'summary,button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],[tabindex="0"]'
+    )).filter(el => (el.tabIndex >= 0 || el.tagName === 'SUMMARY') && el.getClientRects().length)
     const first = fields[0], last = fields[fields.length-1]
     const edge = event.shiftKey ? first : last
     if (document.activeElement === edge || !fields.includes(document.activeElement as HTMLElement)) {

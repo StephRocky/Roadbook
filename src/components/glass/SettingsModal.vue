@@ -9,6 +9,7 @@
       </div>
 
       <div class="form-scroll">
+        <SupportPreview v-if="SupportPreview" />
         <div class="section-label">1. AI 助手（DeepSeek）</div>
         <label class="field"><span>DeepSeek API Key</span><input v-model="draft.deepseekApiKey" :maxlength="F.deepseekApiKey.maxLength" type="password" autocomplete="off" class="liquid-input" placeholder="sk-..." /></label>
         <div class="grid-2">
@@ -91,15 +92,19 @@
 </template>
 <script setup lang="ts">
 import DialogSurface from './DialogSurface.vue'
+import { supportPreview } from '@/core/support'
 import { toggleSound, soundEnabled } from '@/core/sound'
 import ConfirmModal from './ConfirmModal.vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref } from 'vue'
 import { getPublicAmapConfig } from '@/core/amapGuard'
 import { validateApiBaseUrl, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 
+const SupportPreview = import.meta.env.DEV && supportPreview
+  ? defineAsyncComponent(() => import('./SupportPreview.vue'))
+  : null
 const CONTACT_EMAIL = '1970689114@qq.com'
 const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('RoadBook 反馈与交流')}`
 const confirmReplay = ref(false)

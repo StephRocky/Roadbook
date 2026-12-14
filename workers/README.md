@@ -27,7 +27,7 @@ npx wrangler secret put AMAP_SECURITY_CODE
 ```toml
 [vars]
 ALLOWED_ORIGINS = "https://你的前端域名,http://localhost:5173"
-DAILY_SEARCH_LIMIT = "30"
+DAILY_SEARCH_LIMIT = "15"
 ```
 
 - `ALLOWED_ORIGINS`：允许访问的前端域名，逗号分隔，末尾不加 `/`。
@@ -42,13 +42,15 @@ npx wrangler deploy
 1. 在 Cloudflare 控制台 → **Workers & Pages** → `roadbook-amap-proxy` → **Settings → Domains & Routes** 添加自定义域名（如 `amap-proxy.你的域名`）。
 2. 访问 `https://你的代理域名/health`，返回 `{"ok":true,"service":"roadbook-amap-proxy"}` 即生效。
 
-### 可选：绑定 KV 精确跨节点限流
+### 绑定 KV 做跨节点近似限流
+
+当前仓库示例配置已经绑定 KV。自行部署时请使用自己的命名空间，已有绑定时替换 ID，避免重复添加。下列片段用于还没有绑定的配置。KV 并发读写可能漏计或失败，不适合严格计费。免费套餐另有限制，详见[运营成本与指标](../docs/operations/02-costs.md)。
 
 ```bash
 npx wrangler kv namespace create RATE_LIMIT_KV
 ```
 
-将输出的 `id` 追加到 `wrangler.toml` 后重新执行 `npx wrangler deploy`：
+将输出的 `id` 填入 `wrangler.toml` 后重新执行 `npx wrangler deploy`：
 
 ```toml
 [[kv_namespaces]]

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-root">
+  <div class="app-root" :class="{ coast }">
     <TripView
       :inert="!!dialog || !!store.state.routeWarning"
       @open-settings="dialog = 'settings'"
@@ -49,6 +49,7 @@ import { lazyPanel } from '@/components/glass/lazyPanel'
 import OnboardingGuideBar from '@/components/glass/OnboardingGuideBar.vue'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey } from '@/core/types'
+import { coast } from '@/core/support'
 import TripView from '@/views/TripView.vue'
 
 const CitySwitchModal = lazyPanel(() => import('@/components/glass/CitySwitchModal.vue'), dismiss)

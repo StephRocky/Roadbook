@@ -21,10 +21,11 @@
           </div>
         </div>
         <div>
-          <h4>画面配色</h4>
+          <h4>{{ hasGifts ? '海报样式' : '画面配色' }}</h4>
           <div class="mode-bar">
-            <button :aria-pressed="!night" @click="night = false"><i class="dawn" />晴昼</button>
-            <button :aria-pressed="night" @click="night = true"><i class="moon" />月夜</button>
+            <button :aria-pressed="style === 'dawn'" @click="style = 'dawn'"><i class="dawn" />晴昼</button>
+            <button :aria-pressed="style === 'moon'" @click="style = 'moon'"><i class="moon" />月夜</button>
+            <button v-if="hasGifts" :aria-pressed="style === 'coast'" @click="style = 'coast'">海岸邮笺</button>
           </div>
         </div>
         <div class="details">
@@ -49,13 +50,15 @@
 import DialogSurface from './DialogSurface.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Glyph from '@/components/Glyph.vue'
+import { hasGifts, stamps } from '@/core/support'
 import { renderPoster } from '@/components/map/posterExporter'
 import { sanitizeFilename } from '@/core/inputGuard'
 import { useTripStore } from '@/core/store'
 
 defineEmits<{ close: [] }>()
 const { activeStop: stop, activeDay: day } = useTripStore()
-const all = ref(false), night = ref(false), notes = ref(false)
+const style = ref<'dawn'|'moon'|'coast'>('dawn')
+const all = ref(false), notes = ref(false)
 const checkins = ref(true)
 const zoomed = ref(false), preview = ref<HTMLElement>()
 const days = computed(() => all.value ? stop.value.days : [day.value])
@@ -82,7 +85,10 @@ async function refresh() {
   while (generation > 0) {
     const current = generation
     try {
-      const result = await renderPoster({stop:stop.value, days:days.value, night:night.value, notes:notes.value, checkins:checkins.value})
+      const result = await renderPoster({
+        stop:stop.value, days:days.value, night:style.value === 'moon', postcard:style.value === 'coast',
+        stamps:stamps.value, notes:notes.value, checkins:checkins.value
+      })
       if (current !== generation) continue
       image.value = {url: URL.createObjectURL(result.data),width:result.width,height:result.height}
     } catch {
@@ -93,7 +99,7 @@ async function refresh() {
   }
   running = false
 }
-watch([days,night,notes,checkins], refresh, {immediate:true,deep:true})
+watch([days,style,stamps,notes,checkins], refresh, {immediate:true,deep:true})
 onBeforeUnmount(() => { generation = 0; clearImage() })
 
 function downloadPng() {
@@ -121,8 +127,9 @@ function downloadPng() {
 h4,.details label{font-size:14px;font-weight:550}
 h4{margin:0 0 10px}
 .mode-bar{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--badge-bg)}
-.mode-bar button{flex:1;height:38px;font-size:13px;font-weight:550;color:var(--text-secondary);border-radius:11px}
+.mode-bar button{flex:1;height:38px;white-space:nowrap;font-size:13px;font-weight:550;color:var(--text-secondary);border-radius:11px}
 .mode-bar [aria-pressed=true]{color:var(--text-primary);background:var(--card-bg);box-shadow:0 1px 6px #0002}
+.mode-bar button:last-child:nth-child(3){flex:1.3}
 i{width:18px;height:18px;border-radius:50%;border:1px solid #ffffff40}
 .dawn{background:linear-gradient(145deg,#f6efe3 32%,#c44426 33% 58%,#77bab0 59%)}
 .moon{background:linear-gradient(145deg,#ffae73 32%,#226471 33% 63%,#111f30 64%)}

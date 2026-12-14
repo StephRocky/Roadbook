@@ -71,6 +71,7 @@
 import DialogSurface from './DialogSurface.vue'
 import { computed, ref } from 'vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
+import { stamps } from '@/core/support'
 import { buildStandaloneSvgString, GTA_ICON_LIST, ICON_CATEGORIES } from '@/assets/gta-icons/icons'
 import { sanitizeField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
@@ -116,18 +117,18 @@ const filteredIcons = computed(() => {
 })
 
 function copySvg(key: GtaIconKey) {
-  navigator.clipboard?.writeText(buildStandaloneSvgString(key, previewChecked.value, 44))
+  navigator.clipboard?.writeText(buildStandaloneSvgString(key, previewChecked.value, 44, stamps.value))
   store.showToast(`已复制 #${key} 图标 SVG`)
 }
 
 function exportJson() {
   const data = GTA_ICON_LIST.map(({ key, name, category, accentColor, keywords }) => ({
     key, name, category, accentColor, keywords,
-    svgChecked: buildStandaloneSvgString(key, true, 44),
-    svgUnchecked: buildStandaloneSvgString(key, false, 44)
+    svgChecked: buildStandaloneSvgString(key, true, 44, stamps.value),
+    svgUnchecked: buildStandaloneSvgString(key, false, 44, stamps.value)
   }))
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a'); a.href = url; a.download = 'roadbook-icons-20.json'; a.click(); URL.revokeObjectURL(url)
+  const a = document.createElement('a'); a.href = url; a.download = stamps.value ? 'roadbook-stamps-20.json' : 'roadbook-icons-20.json'; a.click(); URL.revokeObjectURL(url)
   store.showToast('已导出 20 枚图标包 JSON')
 }
 </script>

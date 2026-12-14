@@ -2,7 +2,7 @@
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { preview } from 'vite'
+import { createServer, preview } from 'vite'
 
 let server, browser, url
 before(async () => {
@@ -15,7 +15,7 @@ after(async () => {
   await server?.close()
 })
 
-async function visit(t, {width=1280,height=800,mock,reducedMotion='reduce'} = {}) {
+async function visit(t, {width=1280,height=800,mock,reducedMotion='reduce',base=url} = {}) {
   const page = await browser.newPage({viewport:{width,height},hasTouch:true,reducedMotion})
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -24,9 +24,9 @@ async function visit(t, {width=1280,height=800,mock,reducedMotion='reduce'} = {}
     assert.deepEqual(errors, [])
   })
   page.setDefaultTimeout(4500)
-  await page.route('**/*', r => r.request().url().startsWith(url) ? r.continue() : r.abort())
+  await page.route('**/*', r => r.request().url().startsWith(base) ? r.continue() : r.abort())
   if (mock) await page.addInitScript(mock)
-  await page.goto(url)
+  await page.goto(base)
   await page.waitForSelector('.blip-node.visible[transform]')
   return page
 }
@@ -280,4 +280,85 @@ test('Saving settings after a successful mode change preserves the loaded map SD
   await page.getByText('完成',{exact:true}).click()
   await page.waitForSelector('.modal-backdrop',{state:'detached'})
   assert.ok(await page.evaluate(()=>Boolean(window.AMap?.Map)))
+})
+
+test('Production ignores copied preview settings', async t => {
+  const page = await visit(t,{mock:()=>localStorage.setItem('roadbook_support_demo_v1','{"coast":true,"stamps":true}')})
+  assert.equal(await page.locator('.app-root.coast, .symbol .stamp').count(),0)
+  await page.click('[data-tour=settings]')
+  await page.waitForSelector('.pref-list')
+  assert.equal(await page.locator('.support').count(),0)
+  await page.keyboard.press('Escape')
+  await page.click('[title="导出海报"]')
+  await page.waitForSelector('.poster-img')
+  assert.equal(await page.getByText('海岸邮笺').count(),0)
+})
+
+test('Local support preview toggles, persists, exports and restores without payment',async t=>{
+  // Vite preview sets NODE_ENV=production for this process.
+  const previous = process.env.NODE_ENV
+  process.env.NODE_ENV = 'development'
+  t.after(()=>{ process.env.NODE_ENV = previous })
+  const dev = await createServer({server:{host:'127.0.0.1',port:0,hmr:false}})
+  await dev.listen()
+  const base = dev.resolvedUrls.local[0]
+  t.after(()=>dev.close())
+  const page=await visit(t,{base,width:375,height:780})
+  const open=async()=>{
+    await page.click('[data-tour=settings]')
+    await page.click('.support summary')
+  }
+  await open()
+  await page.getByText('模拟支持，体验回礼').click()
+  await page.waitForSelector('.app-root.coast .symbol .stamp')
+  await page.getByRole('switch',{name:/落日海岸/}).click()
+  assert.equal(await page.locator('.app-root.coast').count(),0)
+  await page.getByRole('switch',{name:/落日海岸/}).click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await page.waitForSelector('.app-root.coast .blip-node.visible circle[stroke-dasharray]')
+  await page.click('[title="导出海报"]')
+  const img = page.locator('.poster-img')
+  const before = await img.evaluate(el=>el.decode().then(()=>el.naturalHeight))
+  await page.getByText('海岸邮笺').click()
+  await page.waitForFunction(h=>document.querySelector('.poster-img')?.naturalHeight>h,before)
+  const file = page.waitForEvent('download')
+  await page.getByText('下载 PNG').click()
+  const png = await file
+  assert.match(png.suggestedFilename(),/\.png$/)
+  assert.equal(await png.failure(),null)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:844,height:390})
+  await open()
+  await page.getByRole('switch',{name:/沿途印章/}).click()
+  assert.equal(await page.locator('.symbol .stamp').count(),0)
+  await page.getByText('结束体验，恢复默认外观').click()
+  assert.equal(await page.evaluate(()=>localStorage.getItem('roadbook_support_demo_v1')),null)
+  assert.equal(await page.locator('.app-root.coast').count(),0)
+})
+
+test('Offline budget separates free limits, monthly cost, cash and overage',async t=>{
+  const page=await browser.newPage({viewport:{width:375,height:780}})
+  t.after(()=>page.close())
+  await page.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort())
+  await page.goto(new URL('../docs/operations/budget.html',import.meta.url).href)
+  const number=async id=>Number((await page.textContent('#'+id)).replace(/[^0-9.-]/g,''))
+  const set=(key,n)=>page.fill('[name='+key+']',String(n))
+  assert.equal(await number('cost'),4202.67)
+  assert.equal(await number('cash'),-36)
+  await set('paidNow',50000)
+  await set('search',600000)
+  await set('writes',2000000)
+  await set('orders',10)
+  assert.equal(await number('cash'),-50312)
+  assert.equal(await number('balance'),-4478.67)
+  await page.selectOption('[name=plan]','free')
+  assert.match(await page.textContent('#warning'),/KV 日写超限/)
+  assert.equal(await number('cost'),4466.67)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await set('rate',0)
+  assert.equal(await page.textContent('#cost'),'—')
+  await page.click('[type=reset]')
+  await page.waitForFunction(()=>document.querySelector('#cost').textContent!=='—')
+  assert.equal(await number('cost'),4202.67)
 })

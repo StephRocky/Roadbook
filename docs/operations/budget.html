@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>RoadBook · 每月运营测算</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5ef;color:#183936;font:15px/1.6 system-ui,sans-serif;margin:0}
+main{max-width:960px;margin:auto;padding:26px 16px 56px}h1,h2,p{margin:0 0 10px}h1{font-size:26px}h2{font-size:17px}
+section{padding:18px 20px;background:#fff;border:1px solid #dde1d9;border-radius:16px;margin:14px 0}
+header{color:#336562;font-weight:650;letter-spacing:.1em}p,small{color:#496460}
+.grid{display:grid;gap:10px 16px;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr))}
+label{display:grid;align-content:end;gap:3px;font-size:14px}input,select,button{font:inherit;color:inherit;background:#f9faf6;border:1px solid #c4d1c9;border-radius:8px;padding:8px;width:100%;min-width:0}
+button{width:auto;cursor:pointer;padding:8px 16px}input:invalid{border-color:#bd4123}
+#summary{background:#153f40;color:#fff}#summary b{font-size:23px;color:#ffd0a2;display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#detail{margin:14px 0 0;border-top:1px solid #ffffff45;padding-top:12px;color:#e2f4ef}
+#warning{color:#96320d;font-weight:600}#warning:empty{display:none}
+@media print{body{background:white}section{break-inside:avoid}button{display:none}#summary,#summary b,#detail{color:black;background:white}}
+</style>
+<main>
+<header>ROADBOOK / 运营手册</header>
+<h1>这个月能收支平衡吗？</h1>
+<p>按一个月估算，人民币计价。默认值为假设情景，非线上账单。数据仅留在本页，刷新即重置。可打印留档。</p>
+<section id="summary" aria-live="polite">
+<div class="grid">
+<div>月均运营成本<b id="cost"></b></div>
+<div>本月净收入<b id="income"></b></div>
+<div>月均收支差额<b id="balance"></b></div>
+<div>本月现金净流入<b id="cash"></b></div>
+</div>
+<p id="detail"></p>
+</section>
+<p id="warning" role="alert"></p>
+<form id="params">
+<section>
+<h2>01　高德地图</h2>
+<p>许可按 12 个月分摊。现金支出按实际付款填，续费月记得填入年费。搜索按 30 元／万次估算。</p>
+<div class="grid" id="amap"></div>
+</section>
+<section>
+<h2>02　Cloudflare 全球版</h2>
+<p>同一账号的 Workers 和 KV 合并计算。数量填实际次数，CPU 填累计毫秒。独立账号按全额估算，静态 Pages 不触发函数时请求不计费。</p>
+<div class="grid">
+<label>Workers 套餐<select name="plan"><option value="paid">Paid · Standard</option><option value="free">Free · 检查每日峰值</option></select></label>
+<div id="cloud" style="display:contents"></div>
+</div>
+<div id="peakFields" hidden>
+<p>请额外填入观察到的每日最大值。各峰值可以来自不同日期。</p>
+<div class="grid" id="peak"></div>
+</div>
+</section>
+<section><h2>03　运营支出与收入</h2>
+<p>域名忽略。支持、广告和佣金按扣费、税费、退款后的实际到账计算，同一笔不能重复填。回礼试验没有真实收入。</p>
+<div class="grid" id="ops"></div>
+</section>
+<button type="reset">恢复示例</button>
+</form>
+<p style="margin-top:16px">费率基准 2026-12-14 · 见同目录成本与指标说明。按量费近似当月结算，合同折扣、预付包和跨月账期需按实际账单调整。</p>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+const form = byId('params')
+function fields(group, specs) {
+  for (const [key,label,val,step='any'] of specs) {
+    const item = document.createElement('label')
+    item.textContent=label
+    const el=document.createElement('input')
+    el.name=key
+    el.type='number'
+    el.min='0'
+    el.step=step
+    el.required=true
+    el.defaultValue=val
+    item.append(el)
+    byId(group).append(item)
+  }
+}
+fields('amap',[
+  ['year','许可年费（元）',50000],['paidNow','本月实付许可费（元）',0],
+  ['included','月含搜索（次）',500000,1],['search','实际搜索（次）',200000,1],
+  ['mapOther','地图初始化等其他费用（元）',0]
+])
+fields('cloud',[
+  ['rate','美元兑人民币（假设）',7.2],['requests','Worker 动态请求（次）',400000,1],
+  ['cpu','CPU 总量（毫秒）',800000],['reads','KV 读（次）',200000,1],
+  ['writes','KV 写（次）',200000,1],['gb','KV 存储（GB 月）',0.01],
+  ['cfOther','其他 Cloudflare 费用（美元）',0]
+])
+form.elements.rate.min='0.0001'
+fields('peak',[
+  ['maxReq','日动态请求峰值',16000,1],['maxRead','日读峰值',8000,1],
+  ['maxWrite','日写峰值',8000,1],['maxCpu','单次 CPU 峰值（毫秒）',5],['maxGb','存储峰值（GB）',0.02]
+])
+fields('ops',[
+  ['other','月度其他成本（元）',0],['oneOff','本月一次性合规等支出（元）',0],
+  ['sponsor','赞助、广告及返佣净额（元）',0],['orders','有效支持笔数',0,1],['average','支持单笔净额（元）',6]
+])
+const money = n => n.toLocaleString('zh-CN',{style:'currency',currency:'CNY'})
+const over=(value,limit,price)=>Math.max(0,value-limit)*price/1e6
+function refresh() {
+  const free=form.elements.plan.value==='free'
+  byId('peakFields').hidden=!free
+  for(const input of byId('peak').querySelectorAll('input')) input.disabled=!free
+  const show=(key,text)=>byId(key).textContent=text
+  if (!form.checkValidity()) {
+    for(const k of ['cost','income','balance','cash','detail'])show(k,'—')
+    show('warning','请检查空值、负数、汇率和整数次数。')
+    return
+  }
+  const v=Object.fromEntries(Array.from(new FormData(form),([k,x])=>[k,Number(x)]))
+  const warnings=[]
+  if(free){
+    for (const [k,max,label] of [['maxReq',100000,'Worker 日请求'],['maxRead',100000,'KV 日读'],['maxWrite',1000,'KV 日写'],['maxCpu',10,'单次 CPU'],['maxGb',1,'KV 容量']]) {
+      if(v[k]>max) warnings.push(label+'超限')
+    }
+    if(v.requests>v.maxReq*31||v.reads>v.maxRead*31||v.writes>v.maxWrite*31)warnings.push('月用量与填写的日峰值矛盾')
+    if(warnings.length)warnings.push('免费方案可能无法承载，超限会失败，不自动按付费方案续用')
+  }
+  show('warning',warnings.join('。'))
+  const usd=v.cfOther+(free?0:5+over(v.requests,1e7,.3)+over(v.cpu,3e7,.02)+over(v.reads,1e7,.5)+over(v.writes,1e6,5)+Math.max(0,v.gb-1)*.5)
+  const search=over(v.search,v.included,3000)
+  const recurring=search+v.mapOther+usd*v.rate+v.other
+  const total=v.year/12+recurring
+  const net=v.sponsor+v.orders*v.average
+  const gap=Math.max(0,total-net)
+  const needed=gap===0?'已覆盖月均成本':v.average>0?'还需约 '+Math.ceil(gap/v.average)+' 笔同额支持':'单笔净额为零，无法补足'
+  show('cost',money(total))
+  show('income',money(net))
+  show('balance',money(net-total))
+  show('cash',money(net-recurring-v.paidNow-v.oneOff))
+  show('detail','高德月均 '+money(v.year/12+search+v.mapOther)+'（含超额搜索 '+money(search)+'） · Cloudflare $'+usd.toFixed(2)+' ≈ '+money(usd*v.rate)+' · 覆盖率 '+(total>0?(100*net/total).toFixed(1)+'%':'不适用')+' · '+needed)
+}
+form.addEventListener('input',refresh)
+form.addEventListener('reset',()=>setTimeout(refresh,0))
+form.addEventListener('submit',e=>e.preventDefault())
+refresh()
+</script>
+</html>

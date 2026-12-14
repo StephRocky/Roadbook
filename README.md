@@ -2,6 +2,12 @@
 
 旅游路书与多站路线规划工具（Vue 3 + TypeScript + Vite）。打开即用，所有行程与 API 密钥均保存在本地浏览器中。
 
+## 本地回礼试验与运营参考
+
+用 `npm run dev -- --host 127.0.0.1` 启动，在「设置 → 自愿支持 RoadBook」模拟领取海岸主题、印章图标和邮笺海报。仅本机开发环境可见，不收款、不改变检索额度。详见[本地操作练习](docs/operations/04-practice.md)。
+
+[运营手册](docs/operations/README.md)涵盖收入方案、高德与 Cloudflare 成本、指标及备案合规核验。[离线测算器](docs/operations/budget.html)可直接用浏览器打开。下方为项目原有在线配置说明，公开运行与商业使用条件需另行核实。
+
 ## 在线体验
 
 - **在线地址**：[https://roadbook.net.cn](https://roadbook.net.cn)

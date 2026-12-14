@@ -67,3 +67,16 @@ svg{flex-shrink:0}
   .liquid-input,.liquid-select,.liquid-textarea{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* 落日海岸 keeps the user's light/dark preference and the original map tiles. */
+.app-root.coast{
+  --gta-gps:#ffb37b;--accent-text:#ffc194;--accent-chip-bg:#ffad7629;--accent-chip-text:#ffe2ce;
+  --glass-bg:#112e34f7;--glass-bg-elevated:#14363bfC;--card-bg:#1b4247;
+  --text-primary:#fff6ea;--text-secondary:#c6d7d4;--text-muted:#a7c0bc;
+  --pin-color:#b74720;--pulse-color:#ffca9a;
+}
+[data-theme=light] .app-root.coast{
+  --gta-gps:#aa3d18;--accent-text:#9d3816;--accent-chip-bg:#d558201b;--accent-chip-text:#8f3719;
+  --glass-bg:#fff9effa;--glass-bg-elevated:#fffaf3fc;--card-bg:#fffdf7;
+  --text-primary:#17383c;--text-secondary:#385558;--text-muted:#566a69;
+}
