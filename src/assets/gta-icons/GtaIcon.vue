@@ -1,7 +1,7 @@
 <template>
   <span
     class="gta-blip-wrap"
-    :class="{ checked, active, stamp: stamps }"
+    :class="{ checked, active, stamp: activePack === 'stamps' }"
     :style="{
       width: `${size}px`,
       height: `${size}px`,
@@ -22,12 +22,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { stamps } from '@/core/support'
+import { pack } from '@/core/appearance'
+import type { Pack } from '@/core/appearanceCatalog'
 import { displayIcon } from './icons'
 import type { GtaIconKey } from '@/core/types'
 
 const props = withDefaults(defineProps<{
   iconKey: GtaIconKey
+  packId?: Pack['id']
   size?: number
   checked?: boolean
   active?: boolean
@@ -39,7 +41,8 @@ const props = withDefaults(defineProps<{
   showBadge: false
 })
 
-const spec = computed(() => displayIcon(props.iconKey, stamps.value))
+const activePack = computed(() => props.packId ?? pack.value.id)
+const spec = computed(() => displayIcon(props.iconKey, activePack.value))
 </script>
 
 <style scoped>

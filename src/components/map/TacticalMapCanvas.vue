@@ -34,13 +34,13 @@
         <g class="marker">
           <circle v-if="idx === nextTargetIndex" r="25" fill="none" stroke="var(--pulse-color,#bc94ff)" stroke-width="2" class="pulse-circle" />
           <circle r="22" fill="#111218" stroke="#111218" stroke-width="4" />
-          <circle r="21" :fill="idx === nextTargetIndex ? 'var(--pin-color,#9266ef)' : '#15161b'" stroke-width="2.4" :stroke="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? 'var(--pulse-color,#dfcaff)' : '#fcfcff'" />
-          <g transform="translate(-17,-17) scale(.775)" :style="{ color: m.wp.checkedIn ? '#51e6a6' : '#fff' }" v-html="m.icon.svgBody" />
+          <circle r="21" :fill="idx === nextTargetIndex ? 'var(--pin-color,#9266ef)' : '#15161b'" stroke-width="2.4" :stroke="m.wp.checkedIn ? skin.done : idx === nextTargetIndex ? 'var(--pulse-color,#dfcaff)' : '#fcfcff'" />
+          <g transform="translate(-17,-17) scale(.775)" :style="{ color: m.wp.checkedIn ? skin.done : '#fff' }" v-html="m.icon.svgBody" />
           <g transform="translate(-17,-17)">
-            <circle r="10" :fill="m.wp.checkedIn ? '#51e6a6' : 'var(--pulse-color,#c4a4ff)'" stroke="#111218" stroke-width="2" />
+            <circle r="10" :fill="m.wp.checkedIn ? skin.done : 'var(--pulse-color,#c4a4ff)'" stroke="#111218" stroke-width="2" />
             <text y="4" text-anchor="middle" font-size="11.5" font-weight="850" fill="#16141b">{{ idx+1 }}</text>
           </g>
-          <path v-if="m.wp.checkedIn" d="M12 17l4 4 8-9" stroke="#51e6a6" stroke-width="3" fill="none" />
+          <path v-if="m.wp.checkedIn" d="M12 17l4 4 8-9" :stroke="skin.done" stroke-width="3" fill="none" />
         </g>
         <g class="marker-label" transform="translate(0,38)">
           <rect :x="-m.labelW/2" y="-12" :width="m.labelW" height="24" rx="8" fill="#101116" fill-opacity=".92"/>
@@ -60,7 +60,7 @@
           <path fill="#ff636d" d="M15 13 8 29l7-4 7 4z"/><path fill="currentColor" d="m8 31 7-4 7 4-7 4z"/>
         </svg>
       </button>
-      <button class="map-ctrl-btn liquid-glass" title="切换深浅主题" @click="$emit('toggle-theme')"><Glyph name="layers" :size="20" /></button>
+      <button class="map-ctrl-btn liquid-glass" title="切换深浅主题" :aria-pressed="theme === 'dark'" @click="$emit('toggle-theme')"><Glyph name="layers" :size="20" /></button>
       <div class="ctrl-group liquid-glass">
         <button class="ctrl-item" title="放大" @click="zoomIn"><Glyph name="plus" :size="21" /></button>
         <div class="ctrl-divider" />
@@ -69,7 +69,7 @@
       <button class="map-ctrl-btn liquid-glass" title="全览路线" @click="fitRouteBounds(true)"><Glyph name="focus" :size="21" /></button>
     </div>
 
-    <div class="map-hud-badge liquid-glass" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
+    <div class="map-hud-badge liquid-glass" :class="{ trial: previewName }" :style="hudBadgeStyle" @mousedown.stop @touchstart.stop>
       <span class="status-dot" :class="{ online: effectiveMapMode === 'amap' && amapReady }" />
       <span class="mono"><template v-if="props.mapScope === 'province'"> (省级)</template> {{ effectiveMapMode === 'amap' ? (theme === 'dark' ? 'AMAP 深色地图' : 'AMAP 浅色地图') : '离线地图' }} · {{ zoomDisplayText }}</span>
       <span v-if="props.mapMode === 'amap' && amapError" class="err-hint">· {{ amapError }}</span>
@@ -108,7 +108,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import Glyph from '@/components/Glyph.vue'
-import { stamps, coast } from '@/core/support'
+import { pack, previewName, theme as skin } from '@/core/appearance'
 import { displayIcon } from '@/assets/gta-icons/icons'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import { isAmapValidCoord, isLosSantosCity } from '@/core/amapGuard'
@@ -339,7 +339,7 @@ function getBakedLayer(cm: typeof compiledMap.value, theme: 'dark' | 'light'): H
 const waypointMeta = computed(() => props.waypoints.map(wp => {
   const name = wp.id.startsWith('wp_ls_') ? wp.name.split(/[（(]| & /)[0].trim() || wp.name : wp.name
   const label = name.length > 12 ? Array.from(name).slice(0,11).join('') + '…' : name
-  return { wp, icon: displayIcon(wp.iconKey, stamps.value), label, labelW: label.length * 12 + 20 }
+  return { wp, icon: displayIcon(wp.iconKey, pack.value.id), label, labelW: label.length * 12 + 20 }
 }))
 const segmentKms = computed(() => props.waypoints.slice(1).map((wp,i) => haversineKm(props.waypoints[i],wp).toFixed(1)))
 const checkedSig = computed(() => props.waypoints.map(w => +w.checkedIn).join(''))
@@ -448,7 +448,7 @@ function drawFrame() {
     const compact = w < 860 || h <= 540
     for (const [i,s] of segs.entries()) {
       const done = props.waypoints[i].checkedIn && props.waypoints[i+1].checkedIn
-      const color = done ? '#4cebb2' : coast.value ? '#ffab72' : '#b58aff'
+      const color = done ? skin.value.done : skin.value.route
       ctx.beginPath(); ctx.moveTo(s.p1.x, s.p1.y); ctx.bezierCurveTo(s.cp1x,s.cp1y,s.cp2x,s.cp2y,s.p2.x,s.p2.y)
       ctx.setLineDash(isReplaying.value ? [12,7] : [])
       ctx.strokeStyle = color + '36'; ctx.lineWidth = 14; ctx.stroke()
@@ -462,7 +462,7 @@ function drawFrame() {
       if ((!compact || cam.s > .65) && free) {
         ctx.fillStyle = '#14151bee'
         ctx.beginPath(); ctx.roundRect(-28,-10,56,20,8); ctx.fill()
-        ctx.fillStyle = done ? '#7df4cc' : coast.value ? '#ffdeba' : '#e1d3ff'
+        ctx.fillStyle = done ? skin.value.done : skin.value.label
         ctx.fillText(segmentKms.value[i]+' km',0,0)
       } else {
         ctx.rotate(Math.atan2(dy+s.cp2y-s.cp1y,dx+s.cp2x-s.cp1x))
@@ -494,7 +494,7 @@ function drawFrame() {
 }
 
 const scheduleDraw = () => { if (drawRafId === null) drawRafId = requestAnimationFrame(drawFrame) }
-watch([coast, compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
+watch([skin, compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
   const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = cam.s
@@ -854,7 +854,7 @@ onBeforeUnmount(() => {
 .ctrl-divider{height:1px;background:var(--divider);margin:0 6px}
 .compass-arrow{display:inline-block;font-size:12px;color:#FB7185;transition:transform .1s linear}
 .map-hud-badge{position:absolute;z-index:8;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:11px;font-weight:700;color:var(--text-secondary);transition:bottom .24s cubic-bezier(.22,1,.36,1)}
-.status-dot{width:7px;height:7px;border-radius:50%;background:#A855F7;box-shadow:0 0 8px #A855F7}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--gta-gps);box-shadow:0 0 8px var(--gta-gps)}
 .status-dot.online{background:#34D399;box-shadow:0 0 8px #34D399}
 .err-hint{color:#FB7185}
 .empty-map-hint{position:absolute;left:50%;transform:translateX(-50%);z-index:12;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;color:var(--text-primary);white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis;pointer-events:none}
@@ -884,4 +884,6 @@ onBeforeUnmount(() => {
 @media(max-height:540px){.map-controls{gap:2px}.map-ctrl-btn,.ctrl-item{height:30px}.compass{display:none}}
 
 @media(max-width:699px) and (max-height:540px){.map-hud-badge,.compass{display:none}}
+@media(max-width:1199px),(max-height:540px){.map-hud-badge.trial{transform:translateX(156px)}}
+@media(max-width:465px),(min-width:860px) and (max-width:960px),(max-width:815px) and (max-height:540px){.map-hud-badge.trial{display:none}}
 </style>

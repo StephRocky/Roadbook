@@ -146,3 +146,11 @@ time{font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-secondary
   .distance{padding-inline:8px}
   .replay{height:34px}
 }
+nav button:nth-last-child(2){padding:0;width:38px}
+nav,.new-city,.brand{flex:none}
+.scenery{position:absolute;right:0;bottom:0;height:95%;max-width:50%;pointer-events:none;opacity:.36;mask-image:linear-gradient(to right,transparent,#000)}
+.cover h1,.cover div{position:relative}
+.edit{background:var(--card-bg);color:var(--text-primary)}
+@media(max-width:1050px){nav span{display:none}}
+@media(max-width:390px){.compact .brand{display:none}.compact .city-menu{left:0}}
+@media(max-width:340px){.compact header{padding-inline:4px}.compact .city{padding-inline:2px}}

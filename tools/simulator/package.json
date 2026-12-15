@@ -1,0 +1,5 @@
+{
+  "name": "@roadbook/simulator",
+  "private": true,
+  "type": "module"
+}

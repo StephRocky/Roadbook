@@ -5,6 +5,7 @@
 </template>
 <script lang="ts">
 const paths = {
+  palette: 'M12 2a10 10 0 1 0 0 20c2 0 2.8-1.6 1.7-3.2C12.2 16.6 13.5 15 16 15h2a4 4 0 0 0 4-4C22 6 17 2 12 2ZM6.5 12h.1M9 7.5h.1M14 6.5h.1M18 10h.1',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
   pin: 'M12 22S4 15 4 10a8 8 0 0 1 16 0c0 5-8 12-8 12ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6',

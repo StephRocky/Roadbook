@@ -9,7 +9,6 @@
       </div>
 
       <div class="form-scroll">
-        <SupportPreview v-if="SupportPreview" />
         <div class="section-label">1. AI 助手（DeepSeek）</div>
         <label class="field"><span>DeepSeek API Key</span><input v-model="draft.deepseekApiKey" :maxlength="F.deepseekApiKey.maxLength" type="password" autocomplete="off" class="liquid-input" placeholder="sk-..." /></label>
         <div class="grid-2">
@@ -39,14 +38,6 @@
             <button class="liquid-btn" role="switch" :aria-checked="soundEnabled" aria-label="打卡与重播音效" @click="toggleSound">{{ soundEnabled ? '已开启' : '已关闭' }}</button>
           </div>
           <div class="pref-row">
-            <span class="pref-label">底图主题</span>
-            <div class="seg-group" role="radiogroup" aria-label="底图主题">
-              <button type="button" class="seg-btn" :class="{ active: store.state.settings.mapTheme === 'dark' }" @click="setTheme('dark')">深色</button>
-              <button type="button" class="seg-btn" :class="{ active: store.state.settings.mapTheme === 'light' }" @click="setTheme('light')">浅色</button>
-            </div>
-          </div>
-
-          <div class="pref-row">
             <span class="pref-label">底图模式</span>
             <div class="seg-group" role="radiogroup" aria-label="底图模式">
               <button type="button" class="seg-btn" :class="{ active: store.state.settings.mapMode === 'amap' }" @click="setMapMode('amap')">高德地图</button>
@@ -64,7 +55,6 @@
         </div>
 
         <div class="action-row">
-          <button type="button" class="liquid-btn" @click="$emit('open-icons')">浏览图标包 (20)</button>
           <button type="button" class="liquid-btn" @click="confirmReplay = true">重看演示引导</button>
           <button type="button" class="liquid-btn danger" @click="onClearKeys">清空已存密钥</button>
         </div>
@@ -80,6 +70,7 @@
             <a class="liquid-btn contact-mail-btn" :href="CONTACT_MAILTO">发邮件</a>
           </div>
         </div>
+        <SupportPreview @open-appearance="$emit('open-appearance')" />
       </div>
 
       <div class="footer-row">
@@ -92,25 +83,22 @@
 </template>
 <script setup lang="ts">
 import DialogSurface from './DialogSurface.vue'
-import { supportPreview } from '@/core/support'
+import SupportPreview from './SupportPreview.vue'
 import { toggleSound, soundEnabled } from '@/core/sound'
 import ConfirmModal from './ConfirmModal.vue'
-import { computed, defineAsyncComponent, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { getPublicAmapConfig } from '@/core/amapGuard'
 import { validateApiBaseUrl, validateField } from '@/core/inputGuard'
 import { SECURITY_CONFIG } from '@/core/securityConfig'
 import { useLifetime } from '@/core/useLifetime'
 import { useTripStore } from '@/core/store'
 
-const SupportPreview = import.meta.env.DEV && supportPreview
-  ? defineAsyncComponent(() => import('./SupportPreview.vue'))
-  : null
 const CONTACT_EMAIL = '1970689114@qq.com'
 const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('RoadBook 反馈与交流')}`
 const confirmReplay = ref(false)
 const copiedEmail = ref(false)
 let copyTimer: number | undefined
-const emit = defineEmits<{ (e: 'close'): void; (e: 'open-icons'): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'open-appearance'): void }>()
 const store = useTripStore(), s = store.state.settings, F = SECURITY_CONFIG.fields
 const draft = reactive({ deepseekApiKey: s.deepseekApiKey, deepseekBaseUrl: s.deepseekBaseUrl, deepseekModel: s.deepseekModel, amapKey: s.amapKey, amapSecurityCode: s.amapSecurityCode })
 const signal = useLifetime()
@@ -152,7 +140,6 @@ async function commitDraft(): Promise<boolean> {
   s.amapKey = nextKey; s.amapSecurityCode = nextSec
   return true
 }
-function setTheme(theme: 'dark' | 'light') { if (s.mapTheme !== theme) store.toggleTheme() }
 async function setMapMode(mode: 'amap' | 'tactical') { if (s.mapMode === mode) return; if (!(await commitDraft())) return; store.setMapMode(mode) }
 function setKeyStorage(mode: 'local' | 'session') { if (s.keyStorageMode !== mode) store.toggleKeyStorageMode() }
 function onReplayOnboarding() { store.restartOnboarding(); emit('close') }

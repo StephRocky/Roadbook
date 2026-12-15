@@ -4,7 +4,7 @@
       <div class="modal-head">
         <div>
           <h3>选择图标 ({{ GTA_ICON_LIST.length }})</h3>
-          <p class="sub">切换后将同步生效于地图与导出海报</p>
+          <p class="sub">地点图标同步到地图，海报使用已保存的图标包</p>
         </div>
       </div>
       <div class="icon-grid">
@@ -13,6 +13,7 @@
           :key="item.key"
           type="button"
           class="icon-cell"
+          :aria-pressed="item.key === selectedKey"
           :class="{ active: item.key === selectedKey }"
           @click="selectedKey = item.key"
         >
@@ -48,8 +49,8 @@ function confirm() {
 <style scoped>
 .icon-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;overflow-y:auto;padding-right:4px}
 .icon-cell{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:16px;border:1px solid var(--divider);background:var(--badge-bg);color:var(--text-primary);cursor:pointer;transition:all .16s ease}
-.icon-cell:hover{border-color:rgba(168,85,247,.55);background:rgba(168,85,247,.1)}
-.icon-cell.active{border-color:var(--gta-gps);background:rgba(168,85,247,.2);box-shadow:0 0 0 1px rgba(168,85,247,.35)}
+.icon-cell:hover{border-color:var(--gta-gps);background:var(--badge-bg)}
+.icon-cell.active{border-color:var(--gta-gps);background:var(--accent-chip-bg);box-shadow:0 0 0 1px var(--gta-gps)}
 .icon-label{font-size:11px;color:var(--text-secondary);text-align:center}
 .icon-cell.active .icon-label{color:var(--text-primary);font-weight:600}
 </style>

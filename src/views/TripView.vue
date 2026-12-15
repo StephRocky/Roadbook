@@ -1,11 +1,11 @@
 <template>
   <main :class="{ compact: isMobile }" :style="{ '--panel': panelWidth + 'px', '--sheet': sheetHeight + 'px' }">
     <TacticalMapCanvas ref="mapRef" :waypoints="waypoints" :selected-waypoint-id="state.selectedWaypointId"
-      :theme="state.settings.mapTheme" :map-mode="state.settings.mapMode" :amap-key="amapAuth.key"
+      :theme="brightness" :map-mode="state.settings.mapMode" :amap-key="amapAuth.key"
       :amap-security-code="amapAuth.securityCode" :amap-service-host="amapAuth.serviceHost"
       :replay-tick="state.replayTick" :city-name="stop.name" :map-scope="stop.scope"
       :route-drawn="!!day.routeDrawn" :city-center="stop.center" :safe-insets="insets"
-      @select-waypoint="select" @remove-waypoint="wp => askRemove(wp, 'wp')" @toggle-checkin="store.toggleCheckIn" @toggle-theme="store.toggleTheme"
+      @select-waypoint="select" @remove-waypoint="wp => askRemove(wp, 'wp')" @toggle-checkin="store.toggleCheckIn" @toggle-theme="toggleBrightness"
       @open-icon-picker="id => $emit('open-icon-picker', id)" @edit-waypoint="id => $emit('open-edit-waypoint', id)" />
 
     <header>
@@ -30,12 +30,14 @@
         <button title="行程导入/导出" data-tour="markdown" @click="$emit('open-markdown')"><Glyph name="file" /><span>导入 / 导出</span></button>
         <button title="导出海报" @click="$emit('open-poster')"><Glyph name="poster" /><span>导出海报</span></button>
         <button class="assistant" title="DeepSeek AI 助手" :aria-expanded="aiOpen" @click="aiOpen = !aiOpen"><Glyph name="ai" /><span>AI 助手</span></button>
+        <button title="外观" aria-label="外观" aria-haspopup="dialog" @click="$emit('open-appearance')"><Glyph name="palette" :size="21" /></button>
         <button title="设置" aria-label="设置" data-tour="settings" @click="$emit('open-settings')"><Glyph name="settings" :size="21" /></button>
       </nav>
     </header>
 
     <aside class="planner liquid-glass" :class="{ dragging: dragHeight !== null, collapsed: isMobile && stage === 0 }">
       <div class="cover" @touchstart="startSheet" @touchmove="moveSheet" @touchend="endSheet" @touchcancel="endSheet" @click="cycle">
+        <ThemeScenery class="scenery" />
         <button v-if="isMobile" class="grab" aria-label="切换行程面板高度"><i /></button>
         <button class="edit" title="编辑站点" @click.stop="$emit('open-city-switch', 'edit')"><Glyph name="edit" :size="16" /></button>
         <h1>{{ store.activeTitle.value }}</h1>
@@ -105,6 +107,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { lazyPanel } from '@/components/glass/lazyPanel'
+import { brightness, toggleBrightness } from '@/core/appearance'
+import ThemeScenery from '@/components/glass/ThemeScenery.vue'
 import Glyph from '@/components/Glyph.vue'
 import GtaIcon from '@/assets/gta-icons/GtaIcon.vue'
 import ConfirmModal from '@/components/glass/ConfirmModal.vue'
@@ -117,7 +121,7 @@ import type { DayPlan, RegionStop, Waypoint } from '@/core/types'
 
 const AiChatPanel = lazyPanel(() => import('@/components/glass/AiChatPanel.vue'), closeAi)
 defineEmits<{
-  'open-settings': []; 'open-markdown': []; 'open-poster': []; 'open-icon-picker': [id: string]
+  'open-appearance': []; 'open-settings': []; 'open-markdown': []; 'open-poster': []; 'open-icon-picker': [id: string]
   'open-add-waypoint': []; 'open-edit-waypoint': [id: string]; 'open-city-switch': [mode: 'add'|'edit']
 }>()
 const store = useTripStore()

@@ -1,0 +1,5 @@
+{
+  "name": "@roadbook/support-api",
+  "private": true,
+  "type": "module"
+}

@@ -69,14 +69,28 @@ svg{flex-shrink:0}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* 落日海岸 keeps the user's light/dark preference and the original map tiles. */
-.app-root.coast{
+[data-skin=coast]{
   --gta-gps:#ffb37b;--accent-text:#ffc194;--accent-chip-bg:#ffad7629;--accent-chip-text:#ffe2ce;
   --glass-bg:#112e34f7;--glass-bg-elevated:#14363bfC;--card-bg:#1b4247;
   --text-primary:#fff6ea;--text-secondary:#c6d7d4;--text-muted:#a7c0bc;
   --pin-color:#b74720;--pulse-color:#ffca9a;
 }
-[data-theme=light] .app-root.coast{
+[data-theme=light] [data-skin=coast]{
   --gta-gps:#aa3d18;--accent-text:#9d3816;--accent-chip-bg:#d558201b;--accent-chip-text:#8f3719;
   --glass-bg:#fff9effa;--glass-bg-elevated:#fffaf3fc;--card-bg:#fffdf7;
   --text-primary:#17383c;--text-secondary:#385558;--text-muted:#566a69;
 }
+[data-skin=coast]{--gta-done:#65dfd2}
+[data-theme=light] [data-skin=coast]{--gta-done:#006c68}
+[data-skin=road]{
+  --gta-gps:#ffc568;--gta-done:#c3df86;--accent-text:#ffce82;--accent-chip-bg:#ebaf5526;--accent-chip-text:#ffdc9f;
+  --glass-bg:#28281ff7;--glass-bg-elevated:#302f25fc;--card-bg:#3b392b;--divider:#fce6b81f;
+  --text-primary:#fff4dc;--text-secondary:#d7cfb9;--text-muted:#bcb59f;
+  --pin-color:#945522;--pulse-color:#ffce80;
+}
+[data-theme=light] [data-skin=road]{
+  --gta-gps:#93510c;--gta-done:#516525;--accent-text:#84430b;--accent-chip-bg:#a3631920;--accent-chip-text:#75400e;
+  --glass-bg:#faf2ddfa;--glass-bg-elevated:#fff7e6fc;--card-bg:#fffaf0;--divider:#62431c25;
+  --text-primary:#312d1e;--text-secondary:#574f38;--text-muted:#6d6248;
+}
+.app-root{color:var(--text-primary)}

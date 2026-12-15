@@ -21,11 +21,11 @@
           </div>
         </div>
         <div>
-          <h4>{{ hasGifts ? '海报样式' : '画面配色' }}</h4>
+          <h4>海报样式</h4>
           <div class="mode-bar">
             <button :aria-pressed="style === 'dawn'" @click="style = 'dawn'"><i class="dawn" />晴昼</button>
             <button :aria-pressed="style === 'moon'" @click="style = 'moon'"><i class="moon" />月夜</button>
-            <button v-if="hasGifts" :aria-pressed="style === 'coast'" @click="style = 'coast'">海岸邮笺</button>
+            <button :aria-pressed="style === 'coast'" @click="style = 'coast'">海岸邮笺</button>
           </div>
         </div>
         <div class="details">
@@ -33,6 +33,7 @@
           <label class="notes">显示地点备注<input type="checkbox" v-model="notes" /></label>
         </div>
         <div class="export">
+          <p v-if="previewName || unsaved" class="sub">海报使用已保存的{{ packs.find(p => p.id === posterPack)?.name }}图标</p>
           <button class="spec" :disabled="!image" @click="toggleZoom">
             <Glyph name="search" :size="15" />{{ zoomed ? '查看全图' : '放大预览' }}
             <span v-if="image">{{ image.width }} × {{ image.height }} px</span>
@@ -50,7 +51,8 @@
 import DialogSurface from './DialogSurface.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Glyph from '@/components/Glyph.vue'
-import { hasGifts, stamps } from '@/core/support'
+import { posterPack, previewName, unsaved } from '@/core/appearance'
+import { packs } from '@/core/appearanceCatalog'
 import { renderPoster } from '@/components/map/posterExporter'
 import { sanitizeFilename } from '@/core/inputGuard'
 import { useTripStore } from '@/core/store'
@@ -87,7 +89,7 @@ async function refresh() {
     try {
       const result = await renderPoster({
         stop:stop.value, days:days.value, night:style.value === 'moon', postcard:style.value === 'coast',
-        stamps:stamps.value, notes:notes.value, checkins:checkins.value
+        pack:posterPack.value, notes:notes.value, checkins:checkins.value
       })
       if (current !== generation) continue
       image.value = {url: URL.createObjectURL(result.data),width:result.width,height:result.height}
@@ -99,7 +101,7 @@ async function refresh() {
   }
   running = false
 }
-watch([days,style,stamps,notes,checkins], refresh, {immediate:true,deep:true})
+watch([days,style,posterPack,notes,checkins], refresh, {immediate:true,deep:true})
 onBeforeUnmount(() => { generation = 0; clearImage() })
 
 function downloadPng() {

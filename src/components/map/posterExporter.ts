@@ -1,3 +1,4 @@
+import type { Pack } from '@/core/appearanceCatalog'
 import { displayIcon } from '@/assets/gta-icons/icons'
 import { haversineKm } from '@/core/geo'
 import type { DayPlan, GtaIconKey, RegionStop } from '@/core/types'
@@ -8,7 +9,7 @@ export interface PosterOptions {
   days: DayPlan[]
   night: boolean
   postcard?: boolean
-  stamps?: boolean
+  pack?: Pack['id']
   notes: boolean
   checkins: boolean
 }
@@ -36,10 +37,10 @@ export function posterStats(days:DayPlan[]) {
   }
 }
 
-async function iconImage(key:GtaIconKey, color:string, stamps:boolean) {
-  const body = displayIcon(key, stamps).svgBody
+async function iconImage(key:GtaIconKey, color:string, pack:Pack['id']) {
+  const body = displayIcon(key, pack).svgBody
     .replace(/stroke="#0A0C0F"/g,'stroke="none"')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="88" height="88" style="color:${color}">${body}</svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="88" height="88" style="color:${pack === 'badges' ? '#fff1cc' : color}">${body}</svg>`
   const image = new Image()
   image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
   try { await image.decode(); return image } catch { return null }
@@ -73,7 +74,7 @@ function coastLetterhead(c: CanvasRenderingContext2D) {
   c.restore()
 }
 
-export async function renderPoster({stop,days,night,notes,checkins,postcard=false,stamps=false}:PosterOptions) {
+export async function renderPoster({stop,days,night,notes,checkins,postcard=false,pack='icons'}:PosterOptions) {
   const paper = night ? '#111f30' : '#f9f6ed'
   const ink = night ? '#fff5da' : '#163738'
   const muted = night ? '#adbfd0' : '#566b68'
@@ -86,7 +87,7 @@ export async function renderPoster({stop,days,night,notes,checkins,postcard=fals
   const c = ctx
   const stats = posterStats(days)
   const keys = new Set(days.flatMap(d => d.waypoints.map(w => w.iconKey)))
-  const icons = new Map(await Promise.all([...keys].map(async k => [k,await iconImage(k,muted,stamps)] as const)))
+  const icons = new Map(await Promise.all([...keys].map(async k => [k,await iconImage(k,muted,pack)] as const)))
   const font = (px:number,weight:number,family = sans) => { c.font = weight+' '+px+'px '+family }
 
   function text(value:string,x:number,y:number,px:number,weight=500,color=ink,family=sans,align:CanvasTextAlign='left') {

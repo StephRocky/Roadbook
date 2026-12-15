@@ -1,0 +1,5 @@
+{
+  "extends":"./tsconfig.json",
+  "compilerOptions":{"target":"ES2022","lib":["ES2022","DOM","DOM.Iterable"]},
+  "include":["src/env.d.ts","support/**/*.ts","support/**/*.vue","apps/**/*.ts","apps/**/*.vue","tools/**/*.ts","tools/**/*.vue","packages/**/*.ts","packages/**/*.vue","workers/support-api/*.ts"]
+}

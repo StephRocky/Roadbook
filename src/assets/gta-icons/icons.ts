@@ -1,4 +1,4 @@
-import { stampBody } from './stamps'
+import { packs, type Pack } from '@/core/appearanceCatalog'
 import type { GtaIconKey, IconCategory } from '@/core/types'
 
 export interface GtaIconSpec {
@@ -63,12 +63,13 @@ export function inferGtaIcon(name: string, note = ''): GtaIconKey {
   return GTA_ICON_LIST.find((s) => s.keywords.some((kw) => text.includes(kw.toLowerCase())))?.key || 'landmark'
 }
 
-export function displayIcon(key: GtaIconKey, stamps: boolean): GtaIconSpec {
+export function displayIcon(key: GtaIconKey, pack: Pack['id']): GtaIconSpec {
   const spec = GTA_ICONS[key] || GTA_ICONS.custom
-  return stamps ? { ...spec, svgBody: stampBody(spec.key) } : spec
+  const body = packs.find(p => p.id === pack)?.body
+  return body ? { ...spec, svgBody: body(spec.key) } : spec
 }
 
-export function buildStandaloneSvgString(key: GtaIconKey, checked = true, size = 44, stamps = false): string {
-  const s = displayIcon(key, stamps)
+export function buildStandaloneSvgString(key: GtaIconKey, checked = true, size = 44, pack: Pack['id'] = 'icons'): string {
+  const s = displayIcon(key, pack)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 44 44" style="color:${checked ? s.accentColor : s.mutedColor}">${s.svgBody}</svg>`
 }

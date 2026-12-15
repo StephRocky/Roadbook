@@ -1,7 +1,8 @@
 <template>
-  <div class="app-root" :class="{ coast }">
+  <div class="app-root" :data-skin="theme.id">
     <TripView
       :inert="!!dialog || !!store.state.routeWarning"
+      @open-appearance="dialog = 'appearance'"
       @open-settings="dialog = 'settings'"
       @open-markdown="openMarkdown"
       @open-poster="dialog = 'poster'"
@@ -16,8 +17,9 @@
       @enter-real-map="enterRealMap"
     />
 
-    <SettingsModal v-if="dialog === 'settings'" @close="dialog = null" @open-icons="dialog = 'icons'" />
-    <IconGalleryModal v-if="dialog === 'icons'" @close="dialog = null" />
+    <PreviewStrip v-if="!dialog && !store.state.routeWarning" class="map-preview" />
+    <SettingsModal v-if="dialog === 'settings'" v-show="!fromSettings" @close="dialog = null" @open-appearance="fromSettings = true" />
+    <AppearancePanel v-if="dialog === 'appearance' || fromSettings" @close="closeAppearance" />
     <MarkdownModal v-if="dialog === 'markdown'" @close="dialog = null" />
     <PosterModal v-if="dialog === 'poster'" @close="dialog = null" />
     <CitySwitchModal v-if="dialog === 'city'" :mode="citySwitchMode" @close="dialog = null" />
@@ -43,17 +45,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import DialogSurface from '@/components/glass/DialogSurface.vue'
 import { lazyPanel } from '@/components/glass/lazyPanel'
 import OnboardingGuideBar from '@/components/glass/OnboardingGuideBar.vue'
 import { useTripStore } from '@/core/store'
 import type { GtaIconKey } from '@/core/types'
-import { coast } from '@/core/support'
+import { theme, unsaved } from '@/core/appearance'
+import PreviewStrip from '@/components/glass/PreviewStrip.vue'
 import TripView from '@/views/TripView.vue'
 
 const CitySwitchModal = lazyPanel(() => import('@/components/glass/CitySwitchModal.vue'), dismiss)
-const IconGalleryModal = lazyPanel(() => import('@/components/glass/IconGalleryModal.vue'), dismiss)
+const AppearancePanel = lazyPanel(() => import('@/components/glass/AppearancePanel.vue'), closeAppearance)
 const IconPickerModal = lazyPanel(() => import('@/components/glass/IconPickerModal.vue'), dismiss)
 const MarkdownModal = lazyPanel(() => import('@/components/glass/MarkdownModal.vue'), dismiss)
 const PosterModal = lazyPanel(() => import('@/components/glass/PosterModal.vue'), dismiss)
@@ -62,10 +65,23 @@ const WaypointFormModal = lazyPanel(() => import('@/components/glass/WaypointFor
 
 const store = useTripStore()
 
-const dialog = ref<'settings' | 'icons' | 'markdown' | 'poster' | 'city' | 'form' | 'picker' | null>(null)
+const dialog = ref<'settings' | 'appearance' | 'markdown' | 'poster' | 'city' | 'form' | 'picker' | null>(null)
 const citySwitchMode = ref<'add' | 'edit'>('add')
 const editingWaypointId = ref<string | null>(null)
 const editingWaypoint = computed(() => store.activeDay.value.waypoints.find(w => w.id === editingWaypointId.value) ?? null)
+
+const fromSettings = ref(false)
+// Settings stays mounted with its draft while a lazy panel temporarily hides it.
+let settingsOpener: HTMLElement | null = null
+watch(fromSettings, open => {
+  if (open) settingsOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  else nextTick(() => settingsOpener?.focus({ preventScroll:true }))
+})
+function closeAppearance() {
+  if (fromSettings.value) fromSettings.value = false
+  else dismiss()
+}
+watch(unsaved, failed => { if (failed) store.showToast('外观未能保存，刷新后将丢失本次选择') })
 
 function dismiss() { dialog.value = null }
 

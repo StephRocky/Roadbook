@@ -10,16 +10,37 @@
     "test:browser": "npm run build && node --test tests/browser.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "preview:lan": "vite preview --host"
+    "preview:lan": "vite preview --host",
+    "dev:full": "node scripts/dev.mjs full",
+    "dev:admin": "node scripts/dev.mjs admin",
+    "dev:support": "node scripts/dev.mjs support",
+    "dev:api": "node scripts/dev.mjs api",
+    "dev:sim": "node scripts/dev.mjs simulator",
+    "build:all": "npm run build && vue-tsc -p tsconfig.support.json --noEmit && node scripts/build.mjs",
+    "test:support": "node --test --test-concurrency=1 tests/support/*.mjs",
+    "test:all": "npm test && npm run build:all && node --test tests/browser.mjs && npm run test:support",
+    "backup": "node scripts/backup.mjs",
+    "local:access": "node scripts/access.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.1",
+    "esbuild": "^0.25.12",
+    "miniflare": "^4.20260730.0",
     "playwright-core": "^1.66.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.3",
     "vue-tsc": "^2.1.10"
-  }
+  },
+  "workspaces": [
+    "support",
+    "apps/admin",
+    "packages/*",
+    "workers/support-api",
+    "tools/simulator"
+  ]
 }

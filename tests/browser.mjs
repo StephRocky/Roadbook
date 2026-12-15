@@ -1,6 +1,8 @@
 // Isolated profiles and a loopback production preview. Block every non-local request.
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createHash,generateKeyPairSync,sign } from 'node:crypto'
 import { chromium } from 'playwright-core'
 import { createServer, preview } from 'vite'
 
@@ -50,7 +52,7 @@ test('A missing panel chunk leaves a working exit', async t => {
 test('Dialog focus, nested confirmation, and map marker identity after deletion',async t => {
   const page = await visit(t)
   await page.click('[title="导出海报"]')
-  await page.waitForSelector('.poster-img')
+  await page.waitForSelector('.poster-img',{timeout:15000})
   await page.keyboard.press('Escape')
   await page.waitForSelector('.modal-backdrop',{state:'detached'})
   await page.waitForFunction(()=>document.activeElement.title==='导出海报')
@@ -195,7 +197,7 @@ test('Wide time labels do not overlap long names in the exported PNG', async t=>
   await upload(page,Buffer.from('# 北京\n> 站点: 北京 [市级] 2026-12-01\n## Day 1 - 2026-12-01 旅行\n- [ ] 国家博物馆西门广场中央大厅预约入馆集合点东侧一号安检通道口处 @上午九点到十二点之间 #museum (116.4013,39.9052)'))
   await page.waitForSelector('.modal-backdrop',{state:'detached'})
   await page.click('[title="导出海报"]')
-  await page.waitForSelector('.poster-img')
+  await page.waitForSelector('.poster-img',{timeout:15000})
   const rows = await page.evaluate(()=>window.rows)
   const name=rows.find(r=>r.s.startsWith('国家博物馆') && r.y>800)
   const time=rows.find(r=>r.s==='上午九点到十二点之间')
@@ -271,7 +273,7 @@ test('Saving settings after a successful mode change preserves the loaded map SD
   await page.route('https://webapi.amap.com/maps**', route=>{
     const name = new URL(route.request().url()).searchParams.get('callback')
     return route.fulfill({contentType:'application/javascript',body:
-      `window.AMap={Map:class {on(){} destroy(){} getZoom(){return 12}}}; window[${JSON.stringify(name)}]()`})
+      `window.AMap={Map:class {on(){} destroy(){} getZoom(){return 12} setMapStyle(style){window.appliedStyle=style}}}; window[${JSON.stringify(name)}]()`})
   })
   await page.click('[data-tour=settings]')
   await page.fill('input[placeholder*="Web 端"]','test-amap')
@@ -280,61 +282,340 @@ test('Saving settings after a successful mode change preserves the loaded map SD
   await page.getByText('完成',{exact:true}).click()
   await page.waitForSelector('.modal-backdrop',{state:'detached'})
   assert.ok(await page.evaluate(()=>Boolean(window.AMap?.Map)))
+  await page.click('[title="切换深浅主题"]')
+  await page.waitForFunction(()=>window.appliedStyle==='amap://styles/whitesmoke')
+  await click(page,'外观')
+  await pressed(page,'浅色')
+  await click(page,'深色')
+  await page.waitForFunction(()=>window.appliedStyle==='amap://styles/grey')
+  await close(page)
+  await page.getByText(/AMAP 深色地图/).waitFor()
 })
 
-test('Production ignores copied preview settings', async t => {
-  const page = await visit(t,{mock:()=>localStorage.setItem('roadbook_support_demo_v1','{"coast":true,"stamps":true}')})
-  assert.equal(await page.locator('.app-root.coast, .symbol .stamp').count(),0)
-  await page.click('[data-tour=settings]')
-  await page.waitForSelector('.pref-list')
-  assert.equal(await page.locator('.support').count(),0)
-  await page.keyboard.press('Escape')
-  await page.click('[title="导出海报"]')
-  await page.waitForSelector('.poster-img')
-  assert.equal(await page.getByText('海岸邮笺').count(),0)
-})
+const button = (page,name) => page.getByRole('button',{name,exact:typeof name === 'string'})
+const click = (page,name) => button(page,name).click()
+const close = page => page.keyboard.press('Escape')
+const saved = page => page.evaluate(()=>JSON.parse(localStorage.getItem('roadbook_appearance_v1')))
+const pressed = async (page,name) => assert.equal(await button(page,name).getAttribute('aria-pressed'),'true')
+async function download(page,name) {
+  const [file] = await Promise.all([page.waitForEvent('download'), click(page,name)])
+  assert.equal(await file.failure(),null)
+  return readFile(await file.path())
+}
 
-test('Local support preview toggles, persists, exports and restores without payment',async t=>{
-  // Vite preview sets NODE_ENV=production for this process.
-  const previous = process.env.NODE_ENV
-  process.env.NODE_ENV = 'development'
-  t.after(()=>{ process.env.NODE_ENV = previous })
-  const dev = await createServer({server:{host:'127.0.0.1',port:0,hmr:false}})
-  await dev.listen()
-  const base = dev.resolvedUrls.local[0]
-  t.after(()=>dev.close())
-  const page=await visit(t,{base,width:375,height:780})
-  const open=async()=>{
-    await page.click('[data-tour=settings]')
-    await page.click('.support summary')
+test('Appearance fits long stop names and restores keyboard focus across screen sizes', async t=>{
+  const page = await visit(t)
+  await upload(page,Buffer.from('# 很长的行程名称\n> 站点: 呼和浩特大草原与阿拉善沙漠旅行 [市级] 2026-12-01\n## Day 1 - 2026-12-01 旅行\n- [ ] 景点 (111.70,40.84)'))
+  await page.waitForSelector('.modal-backdrop',{state:'detached'})
+  for (const [width,height] of [[1280,800],[320,568],[375,667],[667,375],[844,390]]) {
+    await page.setViewportSize({width,height})
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
+    for (const name of ['外观','设置']) {
+      assert.ok(await button(page,name).evaluate(el=>{
+        const r=el.getBoundingClientRect()
+        return r.left>=0 && r.right<=innerWidth && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      }),name+width)
+    }
+    await button(page,'外观').press('Enter')
+    await button(page,'恢复默认搭配').scrollIntoViewIfNeeded()
+    assert.ok(await button(page,'恢复默认搭配').evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return r.bottom<=innerHeight && r.right<=innerWidth && el.parentElement.scrollWidth<=el.parentElement.clientWidth
+    }))
+    await close(page)
+    await page.waitForFunction(()=>document.activeElement.title==='外观')
   }
-  await open()
-  await page.getByText('模拟支持，体验回礼').click()
-  await page.waitForSelector('.app-root.coast .symbol .stamp')
-  await page.getByRole('switch',{name:/落日海岸/}).click()
-  assert.equal(await page.locator('.app-root.coast').count(),0)
-  await page.getByRole('switch',{name:/落日海岸/}).click()
-  await page.keyboard.press('Escape')
+})
+
+test('Free choices, individual resets, system brightness, and settings drafts are independent',async t=>{
+  const page = await visit(t,{mock:()=>localStorage.setItem('waypoint_gta_settings_v1','{"mapTheme":"light"}')})
+  const secrets = () => page.evaluate(()=>localStorage.getItem('waypoint_gta_secrets_v1'))
+  const before = await secrets()
+  await click(page,'设置')
+  await page.getByLabel('DeepSeek API Key').fill('not-saved')
+  assert.equal(await page.getByText(/底图主题|浏览图标包/).count(),0)
+  await click(page,'前往外观')
+  await pressed(page,'浅色')
+  await click(page,'应用落日海岸整套')
+  await click(page,'重置主题')
+  assert.deepEqual(await saved(page),{mode:'light',theme:'city',pack:'stamps'})
+  await click(page,/^落日海岸/)
+  await click(page,'重置图标包')
+  assert.deepEqual(await saved(page),{mode:'light',theme:'coast',pack:'icons'})
+  await click(page,'恢复默认搭配')
+  await click(page,'跟随系统')
+  const brightness = mode => page.waitForFunction(m=>document.documentElement.dataset.theme===m,mode)
+  await page.emulateMedia({colorScheme:'dark'})
+  await brightness('dark')
+  await page.emulateMedia({colorScheme:'light'})
+  await brightness('light')
+  await close(page)
+  await page.waitForFunction(()=>document.activeElement.textContent==='前往外观')
+  assert.equal(await page.getByLabel('DeepSeek API Key').inputValue(),'not-saved')
+  await click(page,'取消')
+  await click(page,'切换深浅主题')
+  await brightness('dark')
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.emulateMedia({colorScheme:'light'})
+  await click(page,'外观')
+  await pressed(page,'深色')
+  await click(page,/^沿途印章/)
+  await close(page)
   await page.reload()
-  await page.waitForSelector('.app-root.coast .blip-node.visible circle[stroke-dasharray]')
+  await brightness('dark')
+  assert.deepEqual(await saved(page),{mode:'dark',theme:'city',pack:'stamps'})
+  assert.equal(await secrets(),before)
+  await page.getByText(/离线地图/).waitFor()
+})
+
+test('Production ignores copied demo credentials and restricts preview-only resources', async t=>{
+  const page = await visit(t,{mock:()=>{
+    localStorage.setItem('roadbook_support_demo_v1','{"coast":true,"stamps":true}')
+    localStorage.setItem('roadbook_support_demo_v2','road')
+    if (!localStorage.getItem('roadbook_appearance_v1')) localStorage.setItem('roadbook_appearance_v1','{"theme":"road","pack":"badges","mode":"dark"}')
+    window.copies=[]
+    navigator.clipboard.writeText=async value=>window.copies.push(value)
+  }})
+  await click(page,'设置')
+  await page.getByText('支持者专属 · 敬请期待').waitFor()
+  assert.equal(await button(page,/模拟支持|重置模拟支持/).count(),0)
+  await close(page)
+  await click(page,'外观')
+  await pressed(page,/^经典都市/)
+  await pressed(page,/^城市地标/)
+  await click(page,/^荒野公路/)
+  await pressed(page,/^城市地标/)
+  await click(page,/^沿途印章/)
+  await pressed(page,/^荒野公路/)
+  await click(page,'退出预览')
+  await pressed(page,/^经典都市/)
+  await click(page,/^荒野徽章/)
+  await pressed(page,/^经典都市/)
+  await click(page,/^浏览全部图标/)
+  await click(page,'交通枢纽')
+  await page.getByLabel('搜索图标').fill('airport')
+  await click(page,'未打卡')
+  await pressed(page,'未打卡')
+  const locked = button(page,/仅供预览/)
+  assert.equal(await locked.count(),1)
+  assert.ok(await locked.isDisabled())
+  assert.ok(await button(page,/导出图标包/).isDisabled())
+  await button(page,'关闭').press('Tab')
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.copies),[])
+  await page.getByRole('heading',{name:/沿途印章/}).waitFor()
+  await checkGallery(page,/stroke-dasharray/)
+  await close(page)
+  await close(page)
+  await page.reload()
+  await page.waitForSelector('.blip-node.visible[transform]')
+  assert.equal(await button(page,'退出预览').count(),0)
+  await click(page,'外观')
+  await pressed(page,/^沿途印章/)
+})
+
+async function checkGallery(page,pattern) {
+  await button(page,/复制 SVG/).first().press('Enter')
+  const copy = await page.evaluate(()=>window.copies.at(-1))
+  assert.match(copy,pattern)
+  const icons = JSON.parse(await download(page,/导出图标包/))
+  assert.equal(new Set(icons.map(i=>i.key)).size,20)
+  assert.ok(icons.every(i=>pattern.test(i.svgChecked) && i.svgChecked!==i.svgUnchecked))
+  assert.ok(icons.some(i=>[i.svgChecked,i.svgUnchecked].includes(copy)))
+}
+
+async function posters(page,templates=['晴昼','月夜','海岸邮笺']) {
   await page.click('[title="导出海报"]')
-  const img = page.locator('.poster-img')
-  const before = await img.evaluate(el=>el.decode().then(()=>el.naturalHeight))
-  await page.getByText('海岸邮笺').click()
-  await page.waitForFunction(h=>document.querySelector('.poster-img')?.naturalHeight>h,before)
-  const file = page.waitForEvent('download')
-  await page.getByText('下载 PNG').click()
-  const png = await file
-  assert.match(png.suggestedFilename(),/\.png$/)
-  assert.equal(await png.failure(),null)
-  await page.keyboard.press('Escape')
+  const images=[],files=new Set()
+  for(const name of templates) {
+    await click(page,name)
+    await page.waitForSelector('.poster-img',{timeout:15000})
+    const preview = await page.locator('.poster-img').evaluate(async el=>{
+      await el.decode()
+      const blob=await (await fetch(el.src)).arrayBuffer()
+      return {hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',blob))),size:[el.naturalWidth,el.naturalHeight]}
+    })
+    const bytes = await download(page,'下载 PNG')
+    const hash = createHash('sha256').update(bytes).digest()
+    assert.deepEqual([...hash],preview.hash)
+    files.add(hash.toString('hex'))
+    const result = await page.evaluate(async ({data,name})=>{
+      const bitmap=await createImageBitmap(new Blob([Uint8Array.fromBase64(data)],{type:'image/png'}))
+      const size=[bitmap.width,bitmap.height]
+      const c = new OffscreenCanvas(...size).getContext('2d',{willReadFrequently:true})
+      c.drawImage(bitmap,0,0)
+      bitmap.close()
+      // Compare the actual icon column on demo Day 1. Separate renders can round
+      // anti-aliased title pixels differently. The postcard adds a 240 px letterhead.
+      const icons=c.getImageData(646,(name==='海岸邮笺'?240:0)+1549,61,900).data
+      return {size, icons:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',icons)))}
+    },{data:bytes.toString('base64'),name})
+    assert.deepEqual(result.size,preview.size)
+    images.push(result.icons.join(','))
+  }
+  await close(page)
+  assert.equal(files.size,templates.length)
+  return images
+}
+
+test('Trial badges reach the list, map and picker but all three PNGs keep saved stamps',async t=>{
+  const page = await visit(t)
+  await click(page,'外观')
+  await click(page,/^沿途印章/)
+  await close(page)
+  const baseline = await posters(page)
+  await click(page,'外观')
+  await click(page,'预览荒野公路整套')
+  await close(page)
+  for(const selector of ['.symbol','.blip-node']) assert.ok(await page.locator(selector+' path[fill-rule=evenodd]').count())
+  await page.click('[title=更换图标]')
+  await page.getByRole('heading',{name:/选择图标/}).waitFor()
+  assert.equal(await page.getByRole('dialog').locator('path[fill-rule=evenodd]').count(),20)
+  await close(page)
+  assert.deepEqual(await posters(page),baseline)
+  assert.deepEqual(await saved(page),{mode:'dark',theme:'city',pack:'stamps'})
+  await page.reload()
+  await page.waitForSelector('.blip-node.visible circle[stroke-dasharray]')
+  assert.equal(await button(page,'退出预览').count(),0)
+})
+
+test('Local gift unlock is optional, can be mixed, and resets only exclusive choices',async t=>{
+  const previous=process.env.NODE_ENV
+  process.env.NODE_ENV='development'
+  t.after(()=>{process.env.NODE_ENV=previous})
+  // A separate throwaway issuer exercises the same offline verifier without a payment server.
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+  const main=15171,support=15172
+  const config={main,support,publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')}
+  const dev=await createServer({define:{__RB_MAIN__:JSON.stringify(config)},server:{host:'127.0.0.1',port:main,strictPort:true,hmr:false}})
+  await dev.listen()
+  t.after(()=>dev.close())
+  const base=dev.resolvedUrls.local[0]
+  async function deliver(target,enable=true,apply=false){
+    const data=JSON.stringify({stage:'local',series:'road'})
+    const grant={data,signature:sign('sha256',Buffer.from(data),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64')}
+    await target.route('http://127.0.0.1:'+support+'/bridge.html',r=>r.fulfill({contentType:'text/html',body:'<body>relay</body>'}))
+    await target.locator('iframe[hidden]').evaluate((f)=>{f.src=f.src})
+    const frame=target.frameLocator('iframe[hidden]').locator('body')
+    await frame.getByText('relay').waitFor({state:'attached'})
+    await frame.evaluate((_,msg)=>parent.postMessage(msg,'http://127.0.0.1:15171'),
+      {type:'roadbook.authorization',grant:enable?grant:null,stamp:Math.random().toString(),apply})
+    await target.waitForFunction(on=>!!localStorage.getItem('roadbook_signed_local_v1')===on,enable)
+  }
+  const stale=await visit(t,{base,mock:()=>{
+    if(self!==top)return
+    if (!localStorage.getItem('roadbook_appearance_v1')) {
+      localStorage.setItem('roadbook_appearance_v1','{"theme":"road","pack":"stamps","mode":"dark"}')
+      localStorage.setItem('roadbook_support_demo_v2','broken')
+    }
+  }})
+  await click(stale,'设置')
+  await deliver(stale)
+  await stale.reload()
+  await click(stale,'外观')
+  await pressed(stale,/^经典都市/)
+  await pressed(stale,/^沿途印章/)
+  await button(stale,'应用荒野公路整套').waitFor()
+  const page=await visit(t,{base,width:375,height:780,mock:()=>{
+    if(self!==top)return
+    localStorage.setItem('roadbook_support_demo_v1','{"coast":true,"stamps":true}')
+    window.copies=[]
+    navigator.clipboard.writeText=async value=>window.copies.push(value)
+  }})
+  const unlock=async(apply=false)=>{
+    await click(page,'设置')
+    await page.getByRole('link',{name:'自愿支持'}).waitFor()
+    await deliver(page,true,apply)
+  }
+  const reset=()=>deliver(page,false)
+  await click(page,'外观')
+  await click(page,'浅色')
+  await click(page,'应用落日海岸整套')
+  await close(page)
+  const original=await saved(page)
+  const baseline=await posters(page,['海岸邮笺'])
+  await unlock()
+  assert.deepEqual(await saved(page),original)
+  await close(page)
+  await page.reload()
+  await click(page,'外观')
+  await pressed(page,/^落日海岸/)
+  await pressed(page,/^沿途印章/)
+  await click(page,/^荒野徽章/)
+  await click(page,/^浏览全部图标/)
+  await checkGallery(page,/fill-rule="evenodd"/)
+  await close(page)
+  await close(page)
+  assert.notDeepEqual(await posters(page,['海岸邮笺']),baseline)
   await page.setViewportSize({width:844,height:390})
-  await open()
-  await page.getByRole('switch',{name:/沿途印章/}).click()
-  assert.equal(await page.locator('.symbol .stamp').count(),0)
-  await page.getByText('结束体验，恢复默认外观').click()
-  assert.equal(await page.evaluate(()=>localStorage.getItem('roadbook_support_demo_v1')),null)
-  assert.equal(await page.locator('.app-root.coast').count(),0)
+  await click(page,'设置')
+  await reset()
+  assert.deepEqual(await saved(page),{...original,pack:'icons'})
+  await close(page)
+  await unlock(true)
+  await close(page)
+  await page.reload()
+  await page.waitForSelector('.blip-node.visible path[fill-rule=evenodd]')
+  assert.deepEqual(await saved(page),{mode:'light',theme:'road',pack:'badges'})
+  await click(page,'外观')
+  await click(page,'恢复默认搭配')
+  await click(page,'应用荒野公路整套')
+  await click(page,/^沿途印章/)
+  await close(page)
+  await click(page,'设置')
+  await reset()
+  assert.deepEqual(await saved(page),{...original,theme:'city'})
+  assert.equal(await page.evaluate(()=>localStorage.getItem('roadbook_support_demo_v2')),null)
+})
+
+test('Broken records and unavailable storage leave usable session controls',async t=>{
+  const page=await visit(t,{mock:()=>{
+    localStorage.setItem('roadbook_appearance_v1','{broken')
+    localStorage.setItem('roadbook_support_demo_v2','{broken')
+    Storage.prototype.setItem=()=>{throw new Error('blocked')}
+  }})
+  await click(page,'外观')
+  await pressed(page,/^经典都市/)
+  await click(page,'应用落日海岸整套')
+  await page.getByRole('alert').filter({hasText:/未能保存/}).waitFor()
+  await pressed(page,/^沿途印章/)
+  await click(page,'预览荒野公路整套')
+  await close(page)
+  await click(page,'退出预览')
+  await page.waitForSelector('.blip-node.visible circle[stroke-dasharray]')
+})
+
+test('Appearance leaves Markdown and check-ins portable across all three sample trips',async t=>{
+  const page=await visit(t,{reducedMotion:'no-preference'})
+  const markdown=async()=>{
+    await page.click('[data-tour=markdown]')
+    const file=await download(page,'下载 .md')
+    await close(page)
+    return file
+  }
+  for(const file of ['北京边界值测试行程','厦门泉州福州三城行程','新疆省级环线行程']){
+    await upload(page,'docs/'+file+'.md')
+    await page.waitForSelector('.modal-backdrop',{state:'detached'})
+    const before=await markdown()
+    await click(page,'外观')
+    await click(page,'应用落日海岸整套')
+    await click(page,'预览荒野公路整套')
+    await close(page)
+    assert.deepEqual(await markdown(),before)
+    await page.click('[title=更换图标]')
+    await click(page,'出片机位 / 摄影')
+    await click(page,'确定')
+    await page.locator('.index').first().click()
+    await click(page,'退出预览')
+    const altered=await markdown()
+    assert.match(altered.toString().split('\n').find(line=>line.startsWith('- ')),/#photo/)
+    await upload(page,altered)
+    await page.waitForSelector('.modal-backdrop',{state:'detached'})
+    assert.deepEqual(await markdown(),altered)
+    await page.click('[title=点亮重播]')
+    await page.click('.tabs>div:nth-child(2) button')
+    await page.waitForFunction(()=>document.querySelectorAll('.blip-node.visible[transform]').length===document.querySelectorAll('.row').length)
+  }
 })
 
 test('Offline budget separates free limits, monthly cost, cash and overage',async t=>{

@@ -110,7 +110,7 @@ const addDaysIso = (base: string, off: number) => {
 function flushTrip() { clearTimeout(persistTimer); persistTimer = undefined; try { localStorage.setItem(tripKey(state.settings.mapMode), JSON.stringify(state.trip)) } catch {} }
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushTrip)
 watch(() => state.trip, () => { clearTimeout(persistTimer); persistTimer = window.setTimeout(flushTrip, 250) }, { deep: true })
-watch(() => state.settings, v => { persistSettings(v); document.documentElement.setAttribute('data-theme', v.mapTheme) }, { deep: true, immediate: true })
+watch(() => state.settings, persistSettings, { deep: true, immediate: true })
 
 async function resolveRegionOnlineOrPreset(
   regionName: string,
@@ -194,7 +194,6 @@ function createStore() {
     state.activeDayId = id
     state.selectedWaypointId = null
   }
-  const toggleTheme = () => { state.settings.mapTheme = state.settings.mapTheme === 'dark' ? 'light' : 'dark' }
   const dismissRouteWarning = () => { state.routeWarning = null }
 
   function finishOnboarding(status: 'done' | 'skipped' = 'done') {
@@ -825,7 +824,7 @@ function createStore() {
     state, amapAuth, hasAmapAvailable, isUsingPublicAmap, showOnboarding,
     activeStop, activeStopDays, activeDay, activeCity, activeTitle, activeScope, activeCenter, lastStopLastDate,
     activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
-    setActiveStop, setActiveDay, toggleTheme, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
+    setActiveStop, setActiveDay, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
     finishOnboarding, setOnboardingStep, restartOnboarding,
     dismissRouteWarning, toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
     addWaypoint, updateWaypoint, addStop, updateStop, removeStop, createBlankCityTrip, setStopStartDate, addDay, removeDay,

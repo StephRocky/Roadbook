@@ -52,7 +52,7 @@ for (const [file, names, lengths] of [
     const roundTrip = parseMarkdownToTripResult(exportTripToMarkdown(result.trip))
     assert.ok(roundTrip.ok, roundTrip.error)
     const summary = list => list.map(s => [s.scope, s.name, s.days.map(d => [d.date,
-      d.waypoints.map(w => [w.name,w.iconKey,w.checkedIn,w.checkedInAt,!!w.isStart,!!w.isEnd])
+      d.waypoints.map(w => [w.name,w.lng.toFixed(4),w.lat.toFixed(4),w.iconKey,w.checkedIn,w.checkedInAt,!!w.isStart,!!w.isEnd])
     ])])
     assert.deepEqual(summary(roundTrip.trip.stops), summary(stops))
   })
@@ -131,12 +131,34 @@ test('Gifts are restricted to loopback development and keep all 20 portable icon
     assert.equal(canPreviewSupport(true, host),false)
   }
   const { GTA_ICON_LIST, buildStandaloneSvgString } = await vite.ssrLoadModule('/src/assets/gta-icons/icons.ts')
-  const stamps = GTA_ICON_LIST.map(({ key, svgBody }) => {
-    const svg = buildStandaloneSvgString(key,true,44,true)
-    assert.ok(buildStandaloneSvgString(key).includes(svgBody))
-    assert.match(svg,/stroke-dasharray/)
-    assert.doesNotMatch(svg,/undefined/)
-    return svg
-  })
-  assert.equal(new Set(stamps).size,20)
+  const all = new Set()
+  assert.equal(GTA_ICON_LIST.length,20)
+  for (const { key, svgBody } of GTA_ICON_LIST) {
+    for (const id of ['icons','stamps','badges']) {
+      const svg = buildStandaloneSvgString(key,true,44,id)
+      if (id === 'icons') assert.ok(svg.includes(svgBody))
+      if (id === 'stamps') assert.match(svg,/stroke-dasharray/)
+      if (id === 'badges') assert.match(svg,/fill-rule="evenodd"/)
+      assert.doesNotMatch(svg,/undefined/)
+      assert.notEqual(svg,buildStandaloneSvgString(key,false,44,id))
+      all.add(svg)
+    }
+  }
+  assert.equal(all.size,60)
+})
+
+test('Appearance fallback checks each dimension independently',async()=>{
+  const { resolveAppearance, themes, packs, partner } = await core('appearanceCatalog')
+  assert.deepEqual(resolveAppearance(null,false,'light'),{mode:'light',theme:'city',pack:'icons'})
+  assert.deepEqual(resolveAppearance({theme:'coast',mode:'no',pack:'constructor'},true),{mode:'dark',theme:'coast',pack:'icons'})
+  for(const t of themes) {
+    assert.equal(partner(t).series,t.series)
+    for(const p of packs) for(const mode of ['light','dark','system']) {
+      const choice={mode,theme:t.id,pack:p.id}
+      assert.deepEqual(resolveAppearance(choice,true),choice)
+      assert.deepEqual(resolveAppearance(choice,false),{
+        mode,theme:t.id==='road'?'city':t.id,pack:p.id==='badges'?'icons':p.id
+      })
+    }
+  }
 })

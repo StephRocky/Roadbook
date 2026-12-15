@@ -1,5 +1,6 @@
 <template>
-  <div ref="surface" class="modal-backdrop" tabindex="-1" role="dialog" aria-modal="true" @click.self="$emit('dismiss')">
+  <div ref="surface" class="modal-backdrop" :class="{ previewing: previewName && !inlinePreview }" tabindex="-1" role="dialog" aria-modal="true" @click.self="$emit('dismiss')">
+    <PreviewStrip v-if="!inlinePreview" class="dialog-preview" />
     <slot />
   </div>
 </template>
@@ -7,6 +8,9 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, onUnmounted, ref } from 'vue'
 
+import { previewName } from '@/core/appearance'
+import PreviewStrip from './PreviewStrip.vue'
+defineProps<{ inlinePreview?: boolean }>()
 const emit = defineEmits<{ dismiss: [] }>()
 const surface = ref<HTMLElement>()
 const opener = document.activeElement
@@ -45,3 +49,9 @@ onUnmounted(() => {
   }
 })
 </script>
+
+<style scoped>
+.previewing{padding-top:54px;padding-bottom:10px}
+.dialog-preview{position:absolute;top:9px;left:50%;transform:translateX(-50%)}
+.previewing :deep(> :is(.modal-card,.poster-modal)){max-height:calc(100dvh - 64px)}
+</style>
