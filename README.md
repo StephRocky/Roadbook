@@ -2,9 +2,13 @@
 
 旅游路书与多站路线规划工具（Vue 3 + TypeScript + Vite）。打开即用，所有行程与 API 密钥均保存在本地浏览器中。
 
-## 本地回礼试验与运营参考
+## 外观与本机回礼体验
 
-用 `npm run dev -- --host 127.0.0.1` 启动，在「设置 → 自愿支持 RoadBook」模拟领取海岸主题、印章图标和邮笺海报。仅本机开发环境可见，不收款、不改变检索额度。详见[本地操作练习](docs/operations/04-practice.md)。
+点顶栏调色盘打开「外观」，可选浅色、深色或跟随系统。经典都市、落日海岸和两套配套图标可免费混搭。单项选择或应用整套会自动保存在当前浏览器，恢复默认搭配保留明暗模式。地图明暗按钮会切换到相反的固定模式。
+
+「荒野公路」和「荒野徽章」可在自己的行程上预览。收起面板后仍能看地图和列表，点「退出预览」或刷新即可还原。公开版本只开放预览。
+
+本机完整体验使用 Node.js 22.12+，在根目录运行 `npm ci` 和 `npm run dev:full`。从[路书](http://127.0.0.1:5173/)的「设置 → 自愿支持 RoadBook」进入，使用测试邮箱。支付与邮件仅在模拟中心演练。三档回礼相同，检索额度不变。见[操作与恢复手册](docs/support.md)和[技术说明及供应商接入](docs/support-architecture.md)。独立构建和统一回归使用 `npm run build:all`、`npm run test:all`。
 
 [运营手册](docs/operations/README.md)涵盖收入方案、高德与 Cloudflare 成本、指标及备案合规核验。[离线测算器](docs/operations/budget.html)可直接用浏览器打开。下方为项目原有在线配置说明，公开运行与商业使用条件需另行核实。
 
@@ -28,7 +32,7 @@
 
 ### 3. 地点检索、快捷添加与 20 枚分类图标库
 - 快捷添点框与地点编辑弹窗均支持高德 POI 候选检索（带入真实 GCJ-02 坐标与地址），也可通过 Markdown 导入坐标。点空搜索框旁的加号打开完整地点表单。
-- 内置 20 枚分类图标（`hotel` / `train` / `airport` / `subway` / `landmark` / `heritage` / `museum` / `nature` / `viewpoint` / `food` / `hotpot` / `snack` / `cafe` / `night` / `bar` / `show` / `shopping` / `market` / `photo` / `custom`），支持卡片换标，并可在设置中打开图标包弹窗模糊检索、复制 SVG 或导出 JSON。
+- 内置 20 枚分类图标（`hotel` / `train` / `airport` / `subway` / `landmark` / `heritage` / `museum` / `nature` / `viewpoint` / `food` / `hotpot` / `snack` / `cafe` / `night` / `bar` / `show` / `shopping` / `market` / `photo` / `custom`），支持卡片换标，可在「外观 → 浏览全部图标」按分类或关键词查找、预览打卡状态。免费和已解锁的图标可复制 SVG 或导出整包 JSON。
 
 ### 4. 时空平衡一键最优排线
 - 支持为当日任意地点设置 **[起点]**、**[终点]**、**固定时刻**（`@HH:MM`）或**时段偏好**（`@上午` / `@中午` / `@下午` / `@傍晚` / `@日落` / `@夜景` / `@夜游` 等）。
@@ -40,7 +44,7 @@
 - **内置 DeepSeek 助手**：配置 API Key 后可通过 Function Calling 自动联动高德 POI 搜索、路线优化与行程更新。
 
 ### 6. 高清路线海报导出与集中安全守卫
-- **Canvas 高清 PNG 导出**：可导出当天或本站全部日程，支持晴昼和月夜两套配色。主图根据所选地点坐标和顺序生成，单日可比较各段直线距离，多日按日期分色展示路线，并附每日编号小图。图中连线表示行程顺序，不能替代道路导航。可独立开关打卡记录与备注摘要，点击图片可放大预览。
+- **Canvas 高清 PNG 导出**：可导出当天或本站全部日程，晴昼、月夜和海岸邮笺均可免费使用。预览与下载使用同一张图片，只采用已保存且可用的图标包。主图根据所选地点坐标和顺序生成，单日可比较各段直线距离，多日按日期分色展示路线，并附每日编号小图。图中连线表示行程顺序，不能替代道路导航。可独立开关打卡记录与备注摘要，点击图片可放大预览。
 - **统一安全校验（`securityConfig.ts` + `inputGuard.ts`）**：集中管控字段字符上限（站点标题 ≤ 10、日程标题 ≤ 20、地点名 ≤ 30、备注 ≤ 120、单日 ≤ 10 点）、防 XSS/协议注入净化、SSRF 域名校验及存储体积上限。
 
 ## 设计与示例行程文档（`docs/`）
@@ -53,11 +57,11 @@
 
 ## 相关命令
 
-需要 Node.js 18+ 环境：
+原站开发与完整本机演练建议统一使用 Node.js 22.12+，本机 Worker 依赖要求 Node.js 22 或更新版本。
 
 ```bash
 # 安装依赖
-npm install
+npm ci
 
 # 启动本地开发服务器
 npm run dev
@@ -89,4 +93,4 @@ npm run preview:lan
 
 1. **DeepSeek AI 接口（可选）**：支持配置 API Key、自定义 OpenAI 兼容 Base URL（默认 `https://api.deepseek.com`，受 HTTPS 与内网地址防 SSRF 校验保护）及模型名（默认 `deepseek-chat`）。
 2. **高德地图接口（可选）**：填入 Web 端（JS API）Key 与配套安全密钥（`securityJsCode`）后，可开启高德 2.0 详图与真实 POI 搜索（优先使用个人 Key；未填写时若部署环境配置了 `VITE_AMAP_PUBLIC_KEY` 与 `VITE_AMAP_SERVICE_HOST`，将自动走公共体验代理，代理部署见 [`workers/README.md`](workers/README.md)）。
-3. **视图与密钥安全**：支持深色 / 浅色地图主题、切换 **本地持久（localStorage）** 或 **仅本次会话（sessionStorage）** 存储密钥、重看演示引导，以及一键清空已存密钥。
+3. **视图与密钥安全**：可切换高德和模拟地图，选择 **本地持久（localStorage）** 或 **仅本次会话（sessionStorage）** 存储密钥、重看演示引导，以及一键清空已存密钥。
