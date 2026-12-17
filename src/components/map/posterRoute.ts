@@ -87,16 +87,16 @@ export function overviewLayout(days:DayPlan[]) {
 
 // The bands are a graphic echo of the actual paths, not simulated roads or terrain.
 function routePrint(c:CanvasRenderingContext2D, paths:Path2D, night:boolean, wide:boolean) {
-  const paper = night ? '#111f30' : '#f9f6ed'
-  const colors = night ? ['#23355d','#24476a','#1b5c78','#167782','#2e8c8d']
-    : ['#f1d3a8','#e8bc91','#94c7b8','#57a49d','#307e82']
+  const paper = night ? '#0c1628' : '#f6f2e9'
+  const colors = night ? ['#1b2d52','#1e3e63','#185472','#166f7d','#288488']
+    : ['#f0d2a6','#e6ba8e','#93c6b7','#55a29a','#2f7c80']
   c.fillStyle = colors[4]
   c.fillRect(0,108,1200,590)
   c.lineJoin = c.lineCap = 'round'
   for(let layer=24;layer>=0;layer--) {
     const radius = 16 + layer*14
     c.lineWidth = 2*radius
-    c.strokeStyle = night ? '#82dacc' : '#256869'
+    c.strokeStyle = night ? '#7ad4c8' : '#256869'
     c.stroke(paths)
     c.lineWidth -= layer%5 === 0 ? 3 : 1.5
     c.strokeStyle = colors[Math.floor(layer/5)]
@@ -104,11 +104,30 @@ function routePrint(c:CanvasRenderingContext2D, paths:Path2D, night:boolean, wid
   }
   const fade = wide ? c.createLinearGradient(0,125,0,525) : c.createLinearGradient(255,0,985,0)
   fade.addColorStop(0,paper)
-  fade.addColorStop(.48,paper+'ab')
-  fade.addColorStop(1,paper+'39')
+  fade.addColorStop(.48,paper+'b5')
+  fade.addColorStop(1,paper+'42')
   c.fillStyle = fade
   c.fillRect(0,108,1200,590)
-  c.fillStyle = night ? '#ffffff40' : '#1637383b'
+  if (night) {
+    // Subtle celestial astrolabe rings and deterministic starlight in Nocturne mode
+    const cx = wide ? 600 : 770, cy = wide ? 470 : 400
+    c.save()
+    c.strokeStyle = 'rgba(234,216,174,0.14)'
+    c.lineWidth = 1.4
+    c.setLineDash([4,7])
+    c.beginPath(); c.arc(cx, cy, 245, 0, Math.PI*2); c.stroke()
+    c.setLineDash([])
+    c.strokeStyle = 'rgba(234,216,174,0.1)'
+    c.beginPath(); c.arc(cx, cy, 150, 0, Math.PI*2); c.stroke()
+    c.fillStyle = 'rgba(234,216,174,0.38)'
+    for (let i = 0; i < 18; i++) {
+      const sx = 90 + ((i * 193) % 1020)
+      const sy = 148 + ((i * 137) % 500)
+      c.beginPath(); c.arc(sx, sy, i % 3 === 0 ? 2 : 1.3, 0, Math.PI*2); c.fill()
+    }
+    c.restore()
+  }
+  c.fillStyle = night ? 'rgba(234,216,174,0.22)' : 'rgba(22,55,56,0.22)'
   for(let x=60;x<1200;x+=60) for(let y=140;y<697;y+=60) {
     c.fillRect(x-4,y,9,1)
     c.fillRect(x,y-4,1,9)
@@ -120,8 +139,8 @@ const intersects = (a:Box,b:Box) => a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+
 export function paintOverview(c:CanvasRenderingContext2D, days:DayPlan[], night:boolean) {
   const {routes,wide,scale} = overviewLayout(days)
   const multi = days.length>1
-  const ink = night ? '#fff5da' : '#163738'
-  const paper = night ? '#111f30' : '#f9f6ed'
+  const ink = night ? '#ead8ae' : '#163738'
+  const paper = night ? '#0c1628' : '#f6f2e9'
   const icons = routes.flatMap((route,d) => route.map((p,i)=>({
     ...p, i, d, wp:days[d].waypoints[i], end:i===0 || i===route.length-1
   })))

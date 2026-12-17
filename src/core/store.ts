@@ -90,6 +90,17 @@ const state = reactive({
   replayTick: 0,
   toast: '',
   routeWarning: null as { title: string; message: string } | null,
+  routeDiff: null as null | {
+    dayId: string
+    beforeWaypoints: Waypoint[]
+    beforeKm: number
+    afterKm: number
+    savedKm: number
+    savedPct: number
+    changed: boolean
+    fixedCount: number
+    showGhost: boolean
+  },
   aiLoading: false,
   onboardingStatus: loadOnboardingStatus() as 'pending' | 'done' | 'skipped',
   onboardingStep: 0,
@@ -97,8 +108,17 @@ const state = reactive({
   chatMessages: [{ id: 'welcome_1', role: 'assistant', timestamp: '09:00', content: '你好！直接告诉我你想去的地点或时间安排，我会帮你规划更顺路的行程。' }] as ChatMessage[]
 })
 
-let toastTimer: number | undefined, persistTimer: number | undefined
+let toastTimer: number | undefined, persistTimer: number | undefined, diffGhostTimer: number | undefined, diffBannerTimer: number | undefined
 function showToast(msg: string) { state.toast = msg; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { state.toast = '' }, 2800) }
+function clearRouteDiff() {
+  clearTimeout(diffGhostTimer); clearTimeout(diffBannerTimer)
+  diffGhostTimer = diffBannerTimer = undefined
+  state.routeDiff = null
+}
+function hideRouteDiffGhost() {
+  clearTimeout(diffGhostTimer); diffGhostTimer = undefined
+  if (state.routeDiff) state.routeDiff.showGhost = false
+}
 const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 const fmtIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const addDaysIso = (base: string, off: number) => {
@@ -182,6 +202,7 @@ function createStore() {
     }
   }
   const selectStopDay = (stopId: string, dayId: string, replay = false) => {
+    clearRouteDiff()
     state.activeStopId = stopId; state.activeDayId = dayId; state.selectedWaypointId = null
     if (replay) state.replayTick++
   }
@@ -191,6 +212,7 @@ function createStore() {
   }
   const setActiveDay = (id: string) => {
     if (!activeStop.value?.days.some(d => d.id === id)) return
+    clearRouteDiff()
     state.activeDayId = id
     state.selectedWaypointId = null
   }
@@ -629,7 +651,8 @@ function createStore() {
     }
 
     if (day.waypoints.length >= 3) {
-      const before = day.waypoints.map(w => w.id).join(',')
+      const beforeList = [...day.waypoints]
+      const before = beforeList.map(w => w.id).join(',')
       const { optimizeDayWaypoints } = await import('./routeOptimizer')
       if (activeDay.value !== day || before !== day.waypoints.map(w => w.id).join(',') ||
           !day.waypoints.some(w => w.isStart) || !day.waypoints.some(w => w.isEnd)) return '日程已变更，请重新优化'
@@ -639,10 +662,29 @@ function createStore() {
       state.replayTick++
       if (showOnboarding.value && state.onboardingStep === 0) state.onboardingStep = 1
       const changed = before !== day.waypoints.map(w => w.id).join(',')
+      const savedKm = Math.max(0, +(res.beforeKm - res.afterKm).toFixed(2))
+      const savedPct = res.beforeKm > 0 && savedKm > 0 ? Math.round((savedKm / res.beforeKm) * 100) : 0
+      const fixedCount = day.waypoints.filter(w => w.timeConstraint.type === 'hard').length
+      clearRouteDiff()
+      if (changed) {
+        state.routeDiff = {
+          dayId: day.id,
+          beforeWaypoints: beforeList,
+          beforeKm: res.beforeKm,
+          afterKm: res.afterKm,
+          savedKm,
+          savedPct,
+          changed: true,
+          fixedCount,
+          showGhost: true
+        }
+        diffGhostTimer = window.setTimeout(() => { if (state.routeDiff?.dayId === day.id) state.routeDiff.showGhost = false }, 3600)
+        diffBannerTimer = window.setTimeout(() => { if (state.routeDiff?.dayId === day.id) state.routeDiff = null }, 7200)
+      }
       const msg = changed
         ? (res.afterKm < res.beforeKm ? `已为你优化并绘制路线，总路程 ${res.beforeKm} km → ${res.afterKm} km` : `已为你重新安排顺路顺序并绘制路线，总路程 ${res.afterKm} km`)
         : `当前路线已经很顺路，已为你绘制路线（${res.afterKm} km）`
-      showToast(msg)
+      if (!changed) showToast(msg)
       return msg
     }
 
@@ -656,7 +698,22 @@ function createStore() {
     return msg
   }
 
-  const triggerReplay = () => { chime([392,523]); state.replayTick++; showToast('正在重播坐标点亮动画') }
+  function undoLastOptimization() {
+    const diff = state.routeDiff
+    const day = activeDay.value
+    if (!diff || !day || diff.dayId !== day.id) return
+    const currentById = new Map(day.waypoints.map(w => [w.id, w]))
+    const restored = diff.beforeWaypoints.map(w => currentById.get(w.id)).filter((w): w is Waypoint => !!w)
+    if (restored.length === day.waypoints.length) {
+      day.waypoints = restored
+      day.routeDrawn = true
+      state.replayTick++
+      showToast(`已撤销路线优化，恢复为 ${diff.beforeKm} km 原顺序`)
+    }
+    clearRouteDiff()
+  }
+
+  const triggerReplay = () => { clearRouteDiff(); chime([392,523]); state.replayTick++; showToast('正在重播坐标点亮动画') }
 
   let importSequence = 0
   async function importMarkdown(md: string, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
@@ -827,7 +884,7 @@ function createStore() {
     activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
     setActiveStop, setActiveDay, toggleTheme, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,
     finishOnboarding, setOnboardingStep, restartOnboarding,
-    dismissRouteWarning, toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
+    dismissRouteWarning, clearRouteDiff, hideRouteDiffGhost, undoLastOptimization, toggleCheckIn, setStartWaypoint, setEndWaypoint, updateWaypointIcon, removeWaypoint,
     addWaypoint, updateWaypoint, addStop, updateStop, removeStop, createBlankCityTrip, setStopStartDate, addDay, removeDay,
     optimizeCurrentDay, triggerReplay, importMarkdown, resetDemoTrip, sendAiPrompt, showToast
   }

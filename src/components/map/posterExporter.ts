@@ -16,9 +16,17 @@ export interface PosterOptions {
 const width = 1200, margin = 70, right = width - margin
 const sans = '"PingFang SC","Microsoft YaHei",system-ui,sans-serif'
 const serif = 'Georgia,"Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif'
+const mono = '"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace'
 const pad = (n:number) => String(n).padStart(2,'0')
 const date = (iso:string) => iso.replace(/-/g,'.')
 const km = (n:number) => n.toLocaleString('en-US',{maximumFractionDigits:1})
+function formatCoords(days:DayPlan[]) {
+  const pts = days.flatMap(d => d.waypoints).filter(w => Number.isFinite(w.lng) && Number.isFinite(w.lat))
+  if (!pts.length) return ''
+  const lat = pts.reduce((s,w) => s + w.lat, 0) / pts.length
+  const lng = pts.reduce((s,w) => s + w.lng, 0) / pts.length
+  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}  ·  ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`
+}
 
 export function posterStats(days:DayPlan[]) {
   const points = days.flatMap(d => d.waypoints)
@@ -74,12 +82,12 @@ function coastLetterhead(c: CanvasRenderingContext2D) {
 }
 
 export async function renderPoster({stop,days,night,notes,checkins,postcard=false,stamps=false}:PosterOptions) {
-  const paper = night ? '#111f30' : '#f9f6ed'
-  const ink = night ? '#fff5da' : '#163738'
-  const muted = night ? '#adbfd0' : '#566b68'
-  const rule = night ? '#334457' : '#d5d5c8'
+  const paper = night ? '#0c1628' : '#f6f2e9'
+  const ink = night ? '#ead8ae' : '#163738'
+  const muted = night ? '#9eb2cc' : '#526864'
+  const rule = night ? '#2a3c59' : '#d5d2c5'
   const accent = night ? '#ffc791' : '#bf4829'
-  const done = night ? '#82dcc2' : '#117561'
+  const done = night ? '#6ee7b7' : '#0f766e'
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('浏览器无法创建海报画布')
@@ -149,6 +157,13 @@ export async function renderPoster({stop,days,night,notes,checkins,postcard=fals
   canvas.height = Math.ceil(height*scale)
   c.scale(scale,scale)
   c.fillStyle = paper; c.fillRect(0,0,width+2,height+2)
+  if (night && !postcard) {
+    const sky = c.createRadialGradient(width*0.62, 340, 40, width*0.5, 420, 960)
+    sky.addColorStop(0, '#162544')
+    sky.addColorStop(1, '#0c1628')
+    c.fillStyle = sky
+    c.fillRect(0, 0, width+2, height+2)
+  }
   if (postcard) {
     coastLetterhead(c)
     c.translate(0,letterHeight)
@@ -156,18 +171,50 @@ export async function renderPoster({stop,days,night,notes,checkins,postcard=fals
     c.beginPath(); c.rect(0,0,width,height-letterHeight); c.clip()
   }
   const map = paintOverview(c,days,night)
+  if (!postcard) {
+    // Double hairline editorial print frame + cardinal registration ticks
+    const innerH = height - letterHeight
+    c.save()
+    c.strokeStyle = night ? 'rgba(234,216,174,0.28)' : 'rgba(22,55,56,0.2)'
+    c.lineWidth = 1.5
+    c.strokeRect(24, 24, width - 48, innerH - 48)
+    c.strokeStyle = night ? 'rgba(234,216,174,0.12)' : 'rgba(22,55,56,0.09)'
+    c.lineWidth = 1
+    c.strokeRect(32, 32, width - 64, innerH - 64)
+    c.strokeStyle = night ? 'rgba(234,216,174,0.4)' : 'rgba(22,55,56,0.28)'
+    c.lineWidth = 1.5
+    for (const [x1,y1,x2,y2] of [[width/2,24,width/2,38],[width/2,innerH-38,width/2,innerH-24],[24,innerH/2,38,innerH/2],[width-38,innerH/2,width-24,innerH/2]]) {
+      c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke()
+    }
+    c.restore()
+  }
   c.textBaseline='alphabetic'
   c.fillStyle=ink
   c.fill(new Path2D('M70 78L87 49H97L80 78Z M86 78L98 57L111 78H102L98 71L94 78Z'))
   text('RoadBook',120,78,34,750,ink,'Arial,sans-serif')
+  if (!postcard) {
+    // Traditional compact edition seal badge cleanly parked beside masthead
+    c.save()
+    const sx = 306, sy = 46
+    c.strokeStyle = night ? 'rgba(234,216,174,0.72)' : 'rgba(191,72,41,0.82)'
+    c.fillStyle = night ? 'rgba(234,216,174,0.08)' : 'rgba(191,72,41,0.09)'
+    c.lineWidth = 1.8
+    c.beginPath(); c.roundRect(sx, sy, 92, 36, 6); c.fill(); c.stroke()
+    c.textBaseline = 'middle'
+    text(night ? '月 夜 版' : '晴 昼 记', sx + 46, sy + 18, 19, 700, night ? '#ead8ae' : '#bf4829', serif, 'center')
+    c.restore()
+    c.textBaseline = 'alphabetic'
+  }
   const first = days[0], last = days[days.length-1]
   const period = days.length === 1 ? date(first.date) : date(first.date)+'   —   '+date(last.date)
-  text(period,right,77,28,550,ink,sans,'right')
-  line(margin,108,right,108,night?'#ffffff50':'#17383950')
+  text(period,right,77,26,600,ink,mono,'right')
+  line(margin,108,right,108,night?'rgba(234,216,174,0.28)':'rgba(22,55,56,0.26)')
+  const coords = formatCoords(days)
+  if (coords) text(coords, margin + 4, 144, 18, 600, muted, mono)
   font(130,700,serif)
   const titleSize = Math.min(130,130*402/Math.max(1,c.measureText(stop.name).width))
-  text(stop.name,margin-4,255,titleSize,700,ink,serif)
-  text(stop.title,margin+4,320,35,500)
+  text(stop.name,margin-4,258,titleSize,700,ink,serif)
+  text(stop.title,margin+4,322,35,500,muted)
 
   if (map) {
     const x = map.wide ? 730 : margin, y = map.wide ? 151 : 400
@@ -219,6 +266,10 @@ export async function renderPoster({stop,days,night,notes,checkins,postcard=fals
     const pts = projectRoute(day.waypoints,228)
     c.save()
     c.translate(margin+18,top)
+    c.fillStyle = night ? 'rgba(20,35,64,0.68)' : 'rgba(22,55,56,0.04)'
+    c.strokeStyle = night ? 'rgba(234,216,174,0.22)' : 'rgba(22,55,56,0.14)'
+    c.lineWidth = 1.5
+    c.beginPath(); c.roundRect(-16,-16,260,260,14); c.fill(); c.stroke()
     c.fillStyle=night?'#3e5368':'#c4cdc2'
     for(let x=0;x<=228;x+=19) for(let y=0;y<=228;y+=19) c.fillRect(x,y,2.6,2.6)
     c.lineJoin='round'
@@ -239,13 +290,16 @@ export async function renderPoster({stop,days,night,notes,checkins,postcard=fals
   }
 
   function drawLegs(y:number) {
-    text('分段距离 · km',margin,y+186,24,550,muted)
+    text('分段距离 · km',margin,y+186,24,600,muted)
     stats.segments[0].forEach((n,i)=>{
       const top = y+233+i*46
-      text(pad(i+1)+'–'+pad(i+2),margin,top,21,600,muted)
-      line(margin+76,top-7,margin+178,top-7,rule,7)
-      if (n>0) line(margin+76,top-7,margin+76+102*n/stats.longest,top-7,n===stats.longest?accent:muted,7)
-      text(km(n),margin+276,top,22,600,ink,sans,'right')
+      const isMax = n > 0 && n === stats.longest
+      text(pad(i+1)+'–'+pad(i+2),margin,top,20,600,isMax?accent:muted,mono)
+      c.save(); c.lineCap = 'round'
+      line(margin+78,top-7,margin+182,top-7,rule,8)
+      if (n>0) line(margin+78,top-7,margin+78+104*n/stats.longest,top-7,isMax?accent:ink,8)
+      c.restore()
+      text((isMax ? '★ ' : '') + km(n),margin+284,top,21,650,isMax?accent:ink,mono,'right')
     })
   }
   let y = bodyTop

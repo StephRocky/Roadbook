@@ -1,25 +1,33 @@
 :root{
   --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
   --font-mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-  color-scheme:dark;--gta-gps:#ab88ff;--gta-done:#57e2aa;--gta-gold:#FBBF24;--gta-coral:#FB7185;--gta-cyan:#38BDF8;
-  --bg-canvas:#15171c;--glass-bg:rgba(22,23,29,.97);--glass-bg-elevated:rgba(27,28,35,.98);--glass-bg-hover:#ffffff18;
-  --glass-border:#ffffff20;--glass-shadow:0 8px 32px #0003;--panel-up-shadow:var(--glass-shadow);
-  --text-primary:#f7f7f9;--text-secondary:#b7bac5;--text-muted:#999da9;
-  --divider:#ffffff17;--input-bg:#ffffff0d;--badge-bg:#ffffff0e;--card-bg:#1c1d24;--card-sub-bg:#ffffff08;
+  color-scheme:dark;--gta-gps:#a78bfa;--gta-gps-deep:#7c3aed;--gta-done:#34d399;--gta-next:#FBBF24;--gta-gold:#FBBF24;--gta-coral:#FB7185;--gta-cyan:#38BDF8;
+  --bg-canvas:#0b0f17;--glass-bg:rgba(15,21,34,.82);--glass-bg-elevated:rgba(18,25,40,.9);--glass-bg-hover:rgba(255,255,255,.1);--glass-blur:20px;
+  --glass-border:rgba(255,255,255,.12);--glass-shadow:0 18px 44px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.14);--panel-up-shadow:var(--glass-shadow);
+  --cta-shadow:0 8px 22px rgba(124,58,237,.38),inset 0 1px 0 rgba(255,255,255,.26);
+  --text-primary:#f4f6fb;--text-secondary:#9ba8c2;--text-muted:#7c8aa6;
+  --divider:rgba(255,255,255,.09);--input-bg:rgba(255,255,255,.06);--badge-bg:rgba(255,255,255,.07);--card-bg:rgba(21,30,48,.88);--card-sub-bg:rgba(255,255,255,.05);
+  --cover-bg:linear-gradient(145deg,rgba(26,23,56,.92),rgba(19,28,48,.88));
+  --cover-title:#f4f6fb;--cover-meta:#9ba8c2;--cover-divider:rgba(255,255,255,.14);--cover-btn-bg:rgba(255,255,255,.08);--cover-btn-fg:#cbd5e1;
   --danger-bg:rgba(244,63,94,.2);--danger-border:rgba(251,113,133,.5);--danger-text:#FDA4AF;--danger-active-bg:#F43F5E;--danger-active-border:#FB7185;
-  --accent-text:#c1a8ff;--accent-chip-bg:rgba(168,85,247,.22);--accent-chip-text:#E9D5FF;
+  --accent-text:#c4b5fd;--accent-chip-bg:rgba(167,139,250,.2);--accent-chip-text:#EDE9FE;
+  --next-bg:rgba(251,191,36,.13);--next-border:rgba(251,191,36,.48);--next-text:#FDE68A;
   --scope-city-text:#7DD3FC;--scope-prov-text:#FDE68A;--tag-start-text:#6EE7B7;--tag-end-text:#FDA4AF;--tag-done-text:#34D399;--warn-text:#FBBF24;
 }
-[data-theme="light"]{color-scheme:light;--gta-gps:#7550df;--gta-done:#047852;
-  --bg-canvas:#E6EBF1;--glass-bg:rgba(255,255,255,.97);--glass-bg-elevated:rgba(255,255,255,.98);--glass-bg-hover:rgba(15,23,42,.06);
-  --glass-border:rgba(255,255,255,.75);--glass-specular:rgba(255,255,255,.92);
-  --glass-shadow:0 18px 44px rgba(15,23,42,.14),inset 0 1px 0 rgba(255,255,255,.92);
+[data-theme="light"]{color-scheme:light;--gta-gps:#6d4aff;--gta-gps-deep:#5634e6;--gta-done:#059669;--gta-next:#D97706;
+  --bg-canvas:#E6EBF1;--glass-bg:rgba(255,255,255,.86);--glass-bg-elevated:rgba(255,255,255,.92);--glass-bg-hover:rgba(15,23,42,.06);--glass-blur:20px;
+  --glass-border:rgba(15,23,42,.09);--glass-specular:rgba(255,255,255,.94);
+  --glass-shadow:0 16px 40px rgba(15,23,42,.13),inset 0 1px 0 rgba(255,255,255,.95);
   --glass-pill-shadow:0 8px 20px rgba(15,23,42,.1),inset 0 1px 0 rgba(255,255,255,.95);
-  --text-primary:rgba(15,23,42,.92);--text-secondary:rgba(15,23,42,.62);--text-muted:#616878;
-  --divider:rgba(15,23,42,.1);--input-bg:rgba(255,255,255,.72);--badge-bg:rgba(15,23,42,.07);
-  --card-bg:rgba(255,255,255,.88);--card-sub-bg:rgba(255,255,255,.78);--panel-up-shadow:0 14px 36px rgba(15,23,42,.16),inset 0 1px 0 rgba(255,255,255,.92);
+  --cta-shadow:0 8px 20px rgba(109,74,255,.32),inset 0 1px 0 rgba(255,255,255,.28);
+  --text-primary:rgba(15,23,42,.92);--text-secondary:rgba(15,23,42,.64);--text-muted:#5c6578;
+  --divider:rgba(15,23,42,.09);--input-bg:rgba(255,255,255,.78);--badge-bg:rgba(15,23,42,.06);
+  --card-bg:rgba(255,255,255,.92);--card-sub-bg:rgba(255,255,255,.82);--panel-up-shadow:0 14px 36px rgba(15,23,42,.16),inset 0 1px 0 rgba(255,255,255,.92);
+  --cover-bg:linear-gradient(145deg,#15332b,#1e4439);
+  --cover-title:#f5f1e8;--cover-meta:#b7cfc7;--cover-divider:rgba(245,241,232,.26);--cover-btn-bg:rgba(255,255,255,.14);--cover-btn-fg:#f5f1e8;
   --danger-bg:rgba(244,63,94,.12);--danger-border:rgba(225,29,72,.38);--danger-text:#E11D48;--danger-active-bg:#E11D48;--danger-active-border:#E11D48;
-  --accent-text:#7C3AED;--accent-chip-bg:rgba(168,85,247,.14);--accent-chip-text:#6B21A8;
+  --accent-text:#6d4aff;--accent-chip-bg:rgba(109,74,255,.12);--accent-chip-text:#5b21b6;
+  --next-bg:rgba(217,119,6,.11);--next-border:rgba(217,119,6,.38);--next-text:#B45309;
   --scope-city-text:#0369A1;--scope-prov-text:#B45309;--tag-start-text:#047857;--tag-end-text:#BE123C;--tag-done-text:#047857;--warn-text:#B45309;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -30,14 +38,14 @@ button:disabled{cursor:default;opacity:.5}
 button:active:not(:disabled){transform:scale(.96)}
 button:focus-visible,a:focus-visible{outline:2px solid var(--gta-gps);outline-offset:-2px}
 svg{flex-shrink:0}
-.liquid-glass,.liquid-glass-elevated{background:var(--glass-bg);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.liquid-glass,.liquid-glass-elevated{background:var(--glass-bg);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow);backdrop-filter:blur(var(--glass-blur,20px)) saturate(145%);-webkit-backdrop-filter:blur(var(--glass-blur,20px)) saturate(145%)}
 .liquid-glass-elevated{background:var(--glass-bg-elevated)}
 .liquid-pill,.liquid-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:11px;font-size:13px;font-weight:550;color:var(--text-primary);background:var(--badge-bg);cursor:pointer;white-space:nowrap;flex-shrink:0}
 .liquid-pill{border-radius:999px;padding-inline:18px}
 .liquid-pill:hover,.liquid-btn:hover{background:var(--glass-bg-hover)}
-.liquid-pill.primary,.liquid-btn.accent{background:var(--gta-gps);color:#171225;font-weight:650}
-[data-theme=light] :is(.liquid-pill.primary,.liquid-btn.accent){color:white}
-.liquid-pill.success{color:var(--gta-done);background:#23bf8b21}
+.liquid-pill.primary,.liquid-btn.accent{background:linear-gradient(135deg,var(--gta-gps-deep,var(--gta-gps)),var(--gta-gps));color:#ffffff;font-weight:650;box-shadow:var(--cta-shadow,none)}
+[data-theme=light] :is(.liquid-pill.primary,.liquid-btn.accent){color:#ffffff}
+.liquid-pill.success{color:var(--gta-done);background:color-mix(in srgb,var(--gta-done) 16%,transparent);border:1px solid color-mix(in srgb,var(--gta-done) 38%,transparent)}
 :is(.liquid-pill.primary,.liquid-btn.accent):hover{filter:brightness(1.09)}
 .liquid-input,.liquid-select,.liquid-textarea{width:100%;background:var(--input-bg);color:var(--text-primary);border:1px solid var(--divider);border-radius:12px;padding:10px 12px;font-size:13px;font-family:inherit;outline:none;transition:border-color .18s ease,box-shadow .18s ease}
 .liquid-input:focus,.liquid-select:focus,.liquid-textarea:focus{border-color:var(--gta-gps);box-shadow:0 0 0 3px rgba(168,85,247,.22)}
@@ -70,13 +78,19 @@ svg{flex-shrink:0}
 
 /* 落日海岸 keeps the user's light/dark preference and the original map tiles. */
 .app-root.coast{
-  --gta-gps:#ffb37b;--accent-text:#ffc194;--accent-chip-bg:#ffad7629;--accent-chip-text:#ffe2ce;
-  --glass-bg:#112e34f7;--glass-bg-elevated:#14363bfC;--card-bg:#1b4247;
+  --gta-gps:#ffb37b;--gta-gps-deep:#e58b52;--gta-next:#ffd89b;--accent-text:#ffc194;--accent-chip-bg:#ffad7629;--accent-chip-text:#ffe2ce;
+  --glass-bg:rgba(17,46,52,.86);--glass-bg-elevated:rgba(20,54,59,.92);--card-bg:#1b4247;
+  --cover-bg:linear-gradient(145deg,#103d48,#1e5156);
+  --cta-shadow:0 8px 22px rgba(255,179,123,.32),inset 0 1px 0 rgba(255,255,255,.28);
   --text-primary:#fff6ea;--text-secondary:#c6d7d4;--text-muted:#a7c0bc;
   --pin-color:#b74720;--pulse-color:#ffca9a;
 }
+.app-root.coast :is(.liquid-pill.primary,.liquid-btn.accent){color:#162b2f}
 [data-theme=light] .app-root.coast{
-  --gta-gps:#aa3d18;--accent-text:#9d3816;--accent-chip-bg:#d558201b;--accent-chip-text:#8f3719;
-  --glass-bg:#fff9effa;--glass-bg-elevated:#fffaf3fc;--card-bg:#fffdf7;
+  --gta-gps:#aa3d18;--gta-gps-deep:#8c2f10;--gta-next:#c2410c;--accent-text:#9d3816;--accent-chip-bg:#d558201b;--accent-chip-text:#8f3719;
+  --glass-bg:rgba(255,249,239,.9);--glass-bg-elevated:rgba(255,250,243,.95);--card-bg:#fffdf7;
+  --cover-bg:linear-gradient(145deg,#193f46,#25555c);
+  --cta-shadow:0 8px 20px rgba(170,61,24,.28),inset 0 1px 0 rgba(255,255,255,.26);
   --text-primary:#17383c;--text-secondary:#385558;--text-muted:#566a69;
 }
+[data-theme=light] .app-root.coast :is(.liquid-pill.primary,.liquid-btn.accent){color:#fff9ef}

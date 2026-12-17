@@ -32,12 +32,13 @@
       >
         <title>{{ m.wp.name }}</title>
         <g class="marker">
-          <circle v-if="idx === nextTargetIndex" r="25" fill="none" stroke="var(--pulse-color,#bc94ff)" stroke-width="2" class="pulse-circle" />
+          <circle v-if="idx === nextTargetIndex" r="30" fill="none" stroke="var(--pulse-color,var(--gta-next,#FBBF24))" stroke-opacity="0.38" stroke-width="1.5" class="pulse-circle pulse-outer" />
+          <circle v-if="idx === nextTargetIndex" r="25" fill="none" stroke="var(--pulse-color,var(--gta-next,#FBBF24))" stroke-width="2.2" class="pulse-circle" />
           <circle r="22" fill="#111218" stroke="#111218" stroke-width="4" />
-          <circle r="21" :fill="idx === nextTargetIndex ? 'var(--pin-color,#9266ef)' : '#15161b'" stroke-width="2.4" :stroke="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? 'var(--pulse-color,#dfcaff)' : '#fcfcff'" />
+          <circle r="21" :fill="idx === nextTargetIndex ? 'var(--pin-color,#9266ef)' : '#15161b'" stroke-width="2.6" :stroke="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? 'var(--pulse-color,var(--gta-next,#FBBF24))' : '#fcfcff'" />
           <g transform="translate(-17,-17) scale(.775)" :style="{ color: m.wp.checkedIn ? '#51e6a6' : '#fff' }" v-html="m.icon.svgBody" />
           <g transform="translate(-17,-17)">
-            <circle r="10" :fill="m.wp.checkedIn ? '#51e6a6' : 'var(--pulse-color,#c4a4ff)'" stroke="#111218" stroke-width="2" />
+            <circle r="10" :fill="m.wp.checkedIn ? '#51e6a6' : idx === nextTargetIndex ? 'var(--pulse-color,var(--gta-next,#FBBF24))' : 'var(--pulse-color,#c4a4ff)'" stroke="#111218" stroke-width="2" />
             <text y="4" text-anchor="middle" font-size="11.5" font-weight="850" fill="#16141b">{{ idx+1 }}</text>
           </g>
           <path v-if="m.wp.checkedIn" d="M12 17l4 4 8-9" stroke="#51e6a6" stroke-width="3" fill="none" />
@@ -120,13 +121,14 @@ import type { MapScope, Waypoint } from '@/core/types'
 export interface SafeInsets { top?: number; right?: number; bottom?: number; left?: number }
 
 const props = withDefaults(defineProps<{
-  waypoints: Waypoint[]; selectedWaypointId: string | null; theme: 'dark' | 'light'; mapMode: 'tactical' | 'amap'
+  waypoints: Waypoint[]; ghostWaypoints?: Waypoint[]; selectedWaypointId: string | null; theme: 'dark' | 'light'; mapMode: 'tactical' | 'amap'
   amapKey: string; amapSecurityCode: string; amapServiceHost?: string; replayTick: number; cityName?: string; mapScope?: MapScope; routeDrawn?: boolean
   cityCenter?: { lng: number; lat: number }; safeInsets?: SafeInsets
-}>(), { amapServiceHost: '', cityName: '洛圣都', mapScope: 'city', routeDrawn: false, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
+}>(), { ghostWaypoints: () => [], amapServiceHost: '', cityName: '洛圣都', mapScope: 'city', routeDrawn: false, safeInsets: () => ({ top: 80, right: 24, bottom: 24, left: 24 }) })
 
 const emit = defineEmits<{
   (e: 'toggle-theme'): void
+  (e: 'dismiss-ghost'): void
   (e: 'remove-waypoint', wp: Waypoint): void
   (e: 'select-waypoint', id: string | null): void; (e: 'toggle-checkin', id: string): void
   (e: 'open-icon-picker', id: string): void; (e: 'edit-waypoint', id: string): void
@@ -437,18 +439,47 @@ function drawFrame() {
     }
   }
 
+  // Ghost pre-optimization route overlay (temporary dashed coral-rose comparison trail)
+  if (props.routeDrawn && props.ghostWaypoints.length > 1) {
+    const ghostPts: { x: number; y: number }[] = []
+    if (isTac) {
+      for (const wp of props.ghostWaypoints) ghostPts.push(projTac(wp.lng, wp.lat))
+    } else if (amapInstance && window.AMap && amapReady.value) {
+      for (const wp of props.ghostWaypoints) {
+        if (!isAmapValidCoord(wp.lng, wp.lat)) continue
+        try {
+          const px = amapInstance.lngLatToContainer(new window.AMap.LngLat(wp.lng, wp.lat))
+          if (Number.isFinite(px?.x) && Number.isFinite(px?.y)) ghostPts.push({ x: px.x, y: px.y })
+        } catch { /* ignore */ }
+      }
+    }
+    if (ghostPts.length > 1) {
+      const gSegs = Array.from({ length: ghostPts.length - 1 }, (_, i) => segBezier(ghostPts, i))
+      ctx.save()
+      ctx.lineCap = ctx.lineJoin = 'round'
+      ctx.setLineDash([7, 6])
+      ctx.beginPath()
+      ctx.moveTo(ghostPts[0].x, ghostPts[0].y)
+      for (const s of gSegs) ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y)
+      ctx.strokeStyle = props.theme === 'light' ? 'rgba(225,29,72,.45)' : 'rgba(251,113,133,.55)'
+      ctx.lineWidth = 2.6
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+
   const drawCount = isReplaying.value ? Math.min(visibleCount.value, pts.length) : pts.length
   if (props.routeDrawn && drawCount > 1) {
     const segs = Array.from({ length: drawCount - 1 }, (_, i) => segBezier(pts, i))
     ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'
     ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y)
     for (let i = 0; i < segs.length; i++) { const s = segs[i]; ctx.bezierCurveTo(s.cp1x, s.cp1y, s.cp2x, s.cp2y, s.p2.x, s.p2.y) }
-    ctx.strokeStyle = '#13121cc9'; ctx.lineWidth = 10; ctx.stroke()
+    ctx.strokeStyle = props.theme === 'light' ? 'rgba(255,255,255,.94)' : '#13121cc9'; ctx.lineWidth = 10; ctx.stroke()
     ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const compact = w < 860 || h <= 540
     for (const [i,s] of segs.entries()) {
       const done = props.waypoints[i].checkedIn && props.waypoints[i+1].checkedIn
-      const color = done ? '#4cebb2' : coast.value ? '#ffab72' : '#b58aff'
+      const color = done ? (props.theme === 'light' ? '#059669' : '#34d399') : coast.value ? (props.theme === 'light' ? '#c2410c' : '#ffab72') : (props.theme === 'light' ? '#6d4aff' : '#a78bfa')
       ctx.beginPath(); ctx.moveTo(s.p1.x, s.p1.y); ctx.bezierCurveTo(s.cp1x,s.cp1y,s.cp2x,s.cp2y,s.p2.x,s.p2.y)
       ctx.setLineDash(isReplaying.value ? [12,7] : [])
       ctx.strokeStyle = color + '36'; ctx.lineWidth = 14; ctx.stroke()
@@ -494,7 +525,7 @@ function drawFrame() {
 }
 
 const scheduleDraw = () => { if (drawRafId === null) drawRafId = requestAnimationFrame(drawFrame) }
-watch([coast, compiledMap, () => props.theme, () => props.routeDrawn, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
+watch([coast, compiledMap, () => props.theme, () => props.routeDrawn, () => props.ghostWaypoints.length, () => props.mapScope, effectiveMapMode, stageW, stageH, waypointMeta, checkedSig, amapReady], scheduleDraw, { flush: 'post' })
 
 function clampPan() {
   const f = compiledMap.value.frame, b = geoBounds.value, cx = stageW.value / 2, cy = stageH.value / 2, s = cam.s
@@ -702,6 +733,7 @@ function onWheel(e: WheelEvent) {
 }
 function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
+  if (props.ghostWaypoints.length) emit('dismiss-ghost')
   refreshRect()
   const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node')
   const tac = effectiveMapMode.value === 'tactical' && !onBlip
@@ -728,6 +760,7 @@ const tMetrics = (t0: Touch, t1: Touch) => {
 }
 
 function onTouchStart(e: TouchEvent) {
+  if (props.ghostWaypoints.length) emit('dismiss-ghost')
   stopInertia(); refreshRect()
   const onBlip = !!(e.target as HTMLElement | null)?.closest('.blip-node'), now = performance.now()
   if (e.touches.length === 1) {
@@ -843,6 +876,7 @@ onBeforeUnmount(() => {
 .marker{transition:transform .2s}
 .blip-node:hover .marker{transform:scale(1.1)}
 .pulse-circle{transform-box:fill-box;transform-origin:center;animation:pulse-ring 1.9s cubic-bezier(.22,1,.36,1) infinite}
+.pulse-outer{animation-delay:.38s}
 .one-finger-zoom-hud{position:absolute;z-index:15;transform:translate(-50%,-50%);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;color:#E9D5FF;pointer-events:none}
 .map-controls{position:absolute;z-index:10;display:flex;flex-direction:column;align-items:center;gap:8px;transition:bottom .24s cubic-bezier(.22,1,.36,1)}
 .ctrl-group{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;width:44px}
