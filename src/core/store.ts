@@ -237,6 +237,7 @@ function createStore() {
 
   function promoteToAmap() {
     if (state.settings.mapMode === 'amap') return
+    clearRouteDiff()
     flushTrip()
     state.settings.mapMode = 'amap'
     if (state.onboardingStatus === 'pending') finishOnboarding('done')
@@ -245,6 +246,7 @@ function createStore() {
   function setMapMode(mode: 'tactical' | 'amap'): boolean {
     if (mode === state.settings.mapMode) return true
     if (mode === 'amap' && !hasAmapAvailable.value) { showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图'); return false }
+    clearRouteDiff()
     flushTrip()
     state.settings.mapMode = mode
     state.trip = loadTrip(mode)
@@ -287,6 +289,7 @@ function createStore() {
   }
   function setAnchor(id: string, role: 'isStart' | 'isEnd') {
     const day = activeDay.value; if (!day) return
+    clearRouteDiff()
     const other = role === 'isStart' ? 'isEnd' : 'isStart'
     day.waypoints.forEach(w => { if (w.id === id) { w[role] = !w[role]; if (w[role]) w[other] = false } else w[role] = false })
     day.routeDrawn = false
@@ -300,6 +303,7 @@ function createStore() {
   }
   const removeWaypoint = (id: string) => {
     const day = activeDay.value; if (!day) return
+    clearRouteDiff()
     day.waypoints = day.waypoints.filter(w => w.id !== id)
     day.routeDrawn = false
     if (state.selectedWaypointId === id) state.selectedWaypointId = null
@@ -360,6 +364,7 @@ function createStore() {
     }
     day.waypoints.push(wp)
     day.routeDrawn = false
+    clearRouteDiff()
     state.selectedWaypointId = wp.id
     if (showOnboarding.value && state.onboardingStep === 2) state.onboardingStep = 3
     showToast(`坐标点「${wp.name}」已添加`)
@@ -402,7 +407,7 @@ function createStore() {
     if (!wp.checkedIn && next.checkedIn && !next.checkedInAt) safePatch.checkedInAt = nowHHMM()
     if (!next.checkedIn) safePatch.checkedInAt = undefined
     Object.assign(wp, safePatch)
-    if (routeAffected) day.routeDrawn = false
+    if (routeAffected) { day.routeDrawn = false; clearRouteDiff() }
     state.selectedWaypointId = wp.id
     showToast(`已更新「${wp.name}」信息`)
     return true
@@ -536,6 +541,7 @@ function createStore() {
     if (idx < 0) return
     const [rm] = state.trip.stops.splice(idx, 1)
     if (state.activeStopId === stopId || !state.trip.stops.some(s => s.id === state.activeStopId)) {
+      clearRouteDiff()
       const next = state.trip.stops[Math.min(idx, state.trip.stops.length - 1)]
       state.activeStopId = next.id
       state.activeDayId = next.days[0]?.id || ''
@@ -615,6 +621,7 @@ function createStore() {
     const day = makeDay(stop.name, idx, newDate)
     stop.days.push(day)
     cascadeStops(state.trip.stops.findIndex(s => s.id === stop.id))
+    clearRouteDiff()
     state.activeDayId = day.id; state.selectedWaypointId = null
     showToast(`已为「${stop.name}」新增 Day ${idx} (${newDate})`)
   }
@@ -626,7 +633,9 @@ function createStore() {
     const first = stop.days[0]?.date || fmtIso(new Date())
     const [rm] = stop.days.splice(idx, 1)
     stop.days.forEach((d, i) => { d.dayIndex = i + 1; d.date = addDaysIso(first, i) })
+    if (state.routeDiff?.dayId === dayId) clearRouteDiff()
     if (state.activeDayId === dayId || !stop.days.some(d => d.id === state.activeDayId)) {
+      clearRouteDiff()
       state.activeDayId = stop.days[Math.min(idx, stop.days.length - 1)].id
       state.selectedWaypointId = null
     }
@@ -667,6 +676,7 @@ function createStore() {
       const fixedCount = day.waypoints.filter(w => w.timeConstraint.type === 'hard').length
       clearRouteDiff()
       if (changed) {
+        clearTimeout(toastTimer); state.toast = ''
         state.routeDiff = {
           dayId: day.id,
           beforeWaypoints: beforeList,
@@ -689,6 +699,7 @@ function createStore() {
     }
 
     // 2 个地点（起点 + 终点）：按起点在前、终点在后排列并绘制路线
+    clearRouteDiff()
     day.waypoints = [...day.waypoints].sort((a, b) => (a.isStart ? -1 : b.isStart ? 1 : a.isEnd ? 1 : -1))
     day.routeDrawn = true
     state.replayTick++
@@ -704,7 +715,7 @@ function createStore() {
     if (!diff || !day || diff.dayId !== day.id) return
     const currentById = new Map(day.waypoints.map(w => [w.id, w]))
     const restored = diff.beforeWaypoints.map(w => currentById.get(w.id)).filter((w): w is Waypoint => !!w)
-    if (restored.length === day.waypoints.length) {
+    if (restored.length === day.waypoints.length && diff.beforeWaypoints.length === day.waypoints.length) {
       day.waypoints = restored
       day.routeDrawn = true
       state.replayTick++
@@ -782,6 +793,7 @@ function createStore() {
     const cleanTrip = sanitizeTrip(parsed)
     // 导入 MD 时默认不画路线，需由用户点击「优化路线」校验起终点后绘制
     cleanTrip.stops.forEach(s => s.days.forEach(d => { d.routeDrawn = false }))
+    clearRouteDiff()
     state.trip = cleanTrip
     if (!promotedToAmap && !partialAmapFallback && mode === 'tactical' && auth.mode !== 'none' && missing.length) {
       void completeCoordinates(state.trip, explicit)
@@ -824,12 +836,14 @@ function createStore() {
       wp.lat = poi.lat
       if (!wp.address) wp.address = sanitizeField(poi.address, 'waypointAddress')
       day.routeDrawn = false
+      if (state.routeDiff?.dayId === day.id) clearRouteDiff()
       count++
     }))
     if (current() && count) showToast(`已通过高德 POI 补全 ${count} 个地点坐标`)
   }
 
   function resetDemoTrip() {
+    clearRouteDiff()
     flushTrip()
     const demo = createDemoTrip()
     try { localStorage.setItem(K_TAC, JSON.stringify(demo)) } catch {}

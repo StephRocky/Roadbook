@@ -127,3 +127,34 @@ test('Real-city import and stop creation stay in tactical mode when AMap is unav
   assert.equal(okStop, true)
   assert.equal(store.state.settings.mapMode, 'tactical')
 })
+
+test('Route diff supports undo and clears when waypoints, anchors, or map mode change', async () => {
+  const triggerDiff = async () => {
+    const wps = store.activeDay.value.waypoints
+    ;[wps[2], wps[5]] = [wps[5], wps[2]]
+    const before = wps.map(w => w.id)
+    await store.optimizeCurrentDay()
+    assert.ok(store.state.routeDiff?.changed)
+    assert.equal(store.state.routeDiff?.showGhost, true)
+    return before
+  }
+
+  const before = await triggerDiff()
+  store.undoLastOptimization()
+  assert.equal(store.state.routeDiff, null)
+  assert.deepEqual(store.activeDay.value.waypoints.map(w => w.id), before)
+
+  await triggerDiff()
+  store.setStartWaypoint(store.activeDay.value.waypoints[1].id)
+  assert.equal(store.state.routeDiff, null)
+
+  store.restartOnboarding()
+  await triggerDiff()
+  store.removeWaypoint(store.activeDay.value.waypoints[2].id)
+  assert.equal(store.state.routeDiff, null)
+
+  store.restartOnboarding()
+  await triggerDiff()
+  assert.equal(store.setMapMode('amap'), true)
+  assert.equal(store.state.routeDiff, null)
+})

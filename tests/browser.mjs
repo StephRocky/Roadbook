@@ -362,3 +362,40 @@ test('Offline budget separates free limits, monthly cost, cash and overage',asyn
   await page.waitForFunction(()=>document.querySelector('#cost').textContent!=='—')
   assert.equal(await number('cost'),4202.67)
 })
+
+test('Optimization diff avoids mobile onboarding pill, supports undo, and clears after edits', async t => {
+  const page = await visit(t, { width: 375, height: 780 })
+  await upload(page, Buffer.from(
+    '# 洛圣都测试\n> 站点: 洛圣都 [市级] 2026-12-01\n## Day 1 - 2026-12-01 顺序测试\n' +
+    '- [ ] 起点海滩 [起点] (-118.4912,34.0195)\n' +
+    '- [ ] 东侧高地 (-118.2500,34.0500)\n' +
+    '- [ ] 西侧码头 (-118.4600,34.0250)\n' +
+    '- [ ] 终点市中心 [终点] (-118.2200,34.0550)\n'
+  ))
+  await page.waitForSelector('.modal-backdrop', { state: 'detached' })
+  await page.waitForFunction(() => document.querySelectorAll('.row').length === 4)
+  const names = () => page.locator('.row .place b').evaluateAll(els => els.map(el => el.firstChild?.textContent?.trim()))
+  const originalOrder = await names()
+  assert.deepEqual(originalOrder, ['起点海滩', '东侧高地', '西侧码头', '终点市中心'])
+  await page.tap('[data-tour=optimize]')
+  await page.waitForSelector('.route-diff-banner')
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.route-diff-banner')
+    return el && !el.classList.contains('fade-down-enter-from') && !el.classList.contains('fade-down-enter-active')
+  })
+  assert.deepEqual(await names(), ['起点海滩', '西侧码头', '东侧高地', '终点市中心'])
+  const guide = await page.locator('.tour .guide').boundingBox()
+  const badge = await page.locator('.map-hud-badge').boundingBox()
+  const banner = await page.locator('.route-diff-banner').boundingBox()
+  assert.ok(guide && banner && guide.y + guide.height <= banner.y, `guide=${JSON.stringify(guide)} banner=${JSON.stringify(banner)}`)
+  assert.ok(!badge || badge.y + badge.height <= banner.y, `badge=${JSON.stringify(badge)} banner=${JSON.stringify(banner)}`)
+  assert.equal(await page.locator('.toast').count(), 0)
+  await page.tap('.diff-undo')
+  await page.waitForSelector('.route-diff-banner', { state: 'detached' })
+  assert.deepEqual(await names(), originalOrder)
+  await page.tap('[data-tour=optimize]')
+  await page.waitForSelector('.route-diff-banner')
+  await page.fill('.qa-input', '新增景点测试清理')
+  await page.press('.qa-input', 'Enter')
+  await page.waitForSelector('.route-diff-banner', { state: 'detached' })
+})

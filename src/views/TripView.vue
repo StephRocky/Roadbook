@@ -37,7 +37,7 @@
     </header>
 
     <transition name="fade-down">
-      <div v-if="activeRouteDiff" class="route-diff-banner liquid-glass-elevated" role="status">
+      <div v-if="activeRouteDiff" class="route-diff-banner liquid-glass-elevated" :class="{ 'below-tour': store.showOnboarding.value }" role="status">
         <span class="diff-check"><Glyph name="check" :size="14" /></span>
         <span class="diff-text">
           <strong>已优化顺序</strong>
