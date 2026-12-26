@@ -399,3 +399,105 @@ test('Optimization diff avoids mobile onboarding pill, supports undo, and clears
   await page.press('.qa-input', 'Enter')
   await page.waitForSelector('.route-diff-banner', { state: 'detached' })
 })
+
+const tripKey = 'waypoint_gta_trip_v4'
+const conflictPrefix = 'roadbook_trip_conflict_v1:'
+const checkIn = (page, row) => page.locator('.row').nth(row).locator('.index')
+const storedWaypoint = (page, id) => page.evaluate(({ key, id }) =>
+  JSON.parse(localStorage.getItem(key)).stops.flatMap(s=>s.days.flatMap(d=>d.waypoints)).find(w=>w.id===id),
+  {key:tripKey,id})
+
+async function multiTab(t, {seed=false, mock} = {}) {
+  const context = await browser.newContext({viewport:{width:1280,height:800},reducedMotion:'reduce'})
+  t.after(()=>context.close())
+  await context.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort())
+  await context.addInitScript(()=>{localStorage.setItem('roadbook_onboarding_v1','skipped')})
+  if (mock) await context.addInitScript(mock)
+  async function open() {
+    const page = await context.newPage()
+    await page.goto(url)
+    await page.waitForSelector('.row')
+    return page
+  }
+  const a = await open()
+  if (seed) {
+    await checkIn(a, 2).click()
+    await a.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.stops[0].days[0].waypoints[2].checkedIn===true,tripKey)
+    await checkIn(a, 2).click()
+    await a.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.stops[0].days[0].waypoints[2].checkedIn===false,tripKey)
+  }
+  const b = await open()
+  // A real user gesture in B, but no mutation of the itinerary.
+  await b.locator('.row').nth(2).locator('.place').click()
+  await checkIn(a, 2).click()
+  await a.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.stops[0].days[0].waypoints[2].checkedIn===true,tripKey)
+  return {a,b,open}
+}
+
+for (const seed of [false,true]) test('Idle tab unload preserves another tab’s saved check-in (seeded='+seed+')',async t=>{
+  const {a,b,open}=await multiTab(t,{seed})
+  const saved=await storedWaypoint(a,'wp_ls_103')
+  assert.equal(await checkIn(b,2).getAttribute('aria-pressed'),'false')
+  await b.goto('about:blank')
+  assert.deepEqual(await storedWaypoint(a,'wp_ls_103'),saved)
+  const c=await open()
+  assert.equal(await checkIn(c,2).getAttribute('aria-pressed'),'true')
+})
+
+test('A stale edited tab keeps its own recovery draft without replacing a newer saved trip',async t=>{
+  const {a,b,open}=await multiTab(t)
+  const saved=await storedWaypoint(a,'wp_ls_103')
+  await checkIn(b,3).click()
+  await b.getByRole('alert').filter({hasText:'已单独保存为冲突草稿'}).waitFor()
+  assert.deepEqual(await storedWaypoint(a,'wp_ls_103'),saved)
+  assert.equal((await storedWaypoint(a,'wp_ls_104')).checkedIn,false)
+  const keys=await b.evaluate(prefix=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)),conflictPrefix)
+  assert.equal(keys.length,1)
+  const draft=await b.evaluate(key=>JSON.parse(localStorage.getItem(key)),keys[0])
+  const point=draft.stops[0].days[0].waypoints.find(w=>w.id==='wp_ls_104')
+  assert.equal(point.checkedIn,true)
+  assert.ok(point.checkedInAt)
+  // The draft remains discoverable in a new tab and downloadable after B leaves.
+  b.on('dialog',d=>d.accept())
+  await b.goto('about:blank')
+  const c=await open()
+  assert.equal(await checkIn(c,2).getAttribute('aria-pressed'),'true')
+  await c.getByText('冲突草稿（1）').click()
+  const downloadPromise=c.waitForEvent('download')
+  await c.getByRole('button',{name:'JSON 备份'}).click()
+  const download=await downloadPromise
+  const {readFile}=await import('node:fs/promises')
+  const recovered=JSON.parse(await readFile(await download.path(),'utf8'))
+  assert.deepEqual(recovered,draft)
+})
+
+test('A clean stale tab switching map mode cannot overwrite the latest tactical trip',async t=>{
+  const {a,b}=await multiTab(t,{mock:fakeSearch})
+  const saved=await storedWaypoint(a,'wp_ls_103')
+  await b.click('[data-tour=settings]')
+  await b.getByText('高德地图',{exact:true}).click()
+  await b.getByText('完成',{exact:true}).click()
+  assert.deepEqual(await storedWaypoint(a,'wp_ls_103'),saved)
+})
+
+test('A fresh pending edit is flushed on navigation before the debounce fires',async t=>{
+  const context=await browser.newContext({viewport:{width:1280,height:800},reducedMotion:'reduce'})
+  t.after(()=>context.close())
+  await context.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort())
+  await context.addInitScript(()=>{
+    localStorage.setItem('roadbook_onboarding_v1','skipped')
+    const native=window.setTimeout.bind(window)
+    window.setTimeout=(fn,ms,...args)=>native(fn,ms===250?10000:ms,...args)
+  })
+  const a=await context.newPage()
+  await a.goto(url)
+  await a.waitForSelector('.row')
+  await checkIn(a,2).click()
+  assert.equal(await a.evaluate(key=>localStorage.getItem(key),tripKey),null)
+  await a.goto('about:blank')
+  const b=await context.newPage()
+  await b.goto(url)
+  await b.waitForSelector('.row')
+  assert.equal((await storedWaypoint(b,'wp_ls_103')).checkedIn,true)
+  assert.equal(await checkIn(b,2).getAttribute('aria-pressed'),'true')
+})

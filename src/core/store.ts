@@ -24,6 +24,19 @@ export const ONBOARDING_STEP_COUNT = 5
 const K_TAC = 'waypoint_gta_trip_v4', K_AMAP = 'waypoint_amap_trip_v2', K_SET = 'waypoint_gta_settings_v1', K_SEC = 'waypoint_gta_secrets_v1', K_ONB = 'roadbook_onboarding_v1'
 const tripKey = (m: 'tactical' | 'amap') => (m === 'amap' ? K_AMAP : K_TAC)
 const loadAmap = () => import('./services/amap')
+const CONFLICT_PREFIX = 'roadbook_trip_conflict_v1:'
+type MapMode = 'tactical' | 'amap'
+
+function readTripRaw(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+function conflictDraftKeys(): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+      .filter((key): key is string => !!key?.startsWith(CONFLICT_PREFIX)).sort().reverse()
+  } catch { return [] }
+}
 
 function parseTrip(raw: string | null): Trip | null {
   const p = safeJsonParse<Trip>(raw, SECURITY_CONFIG.payload.maxStorageTripBytes)
@@ -33,19 +46,16 @@ function parseTrip(raw: string | null): Trip | null {
   return sanitizeTrip(p)
 }
 
-function storedTrip(key:string) {
-  try { return parseTrip(localStorage.getItem(key)) } catch { return null }
-}
-
-function loadTrip(mode: 'tactical' | 'amap'): Trip {
+// Capture the target slot's raw value in the same read that supplies the trip.
+function loadTrip(mode: MapMode): { trip: Trip; raw: string | null } {
+  const raw = readTripRaw(tripKey(mode))
+  const own = parseTrip(raw)
   if (mode === 'amap') {
-    for (const k of [K_AMAP, K_TAC]) {
-      const t = storedTrip(k)
-      if (t && validateTripStaticForAmap(t).ok) return t
-    }
-    return createDefaultAmapTrip('广州', 'city')
+    if (own && validateTripStaticForAmap(own).ok) return { trip: own, raw }
+    const fallback = parseTrip(readTripRaw(K_TAC))
+    return { trip: fallback && validateTripStaticForAmap(fallback).ok ? fallback : createDefaultAmapTrip('广州', 'city'), raw }
   }
-  return storedTrip(K_TAC) || createDemoTrip()
+  return { trip: own || createDemoTrip(), raw }
 }
 
 function loadSettings(): AppSettings {
@@ -70,7 +80,8 @@ function persistSettings(v: AppSettings) {
 
 const initSet = loadSettings()
 if (initSet.mapMode === 'amap' && resolveAmapAuth(initSet.amapKey, initSet.amapSecurityCode).mode === 'none') initSet.mapMode = 'tactical'
-const initTrip = loadTrip(initSet.mapMode)
+const initial = loadTrip(initSet.mapMode)
+const initTrip = initial.trip
 
 function loadOnboardingStatus(): 'pending' | 'done' | 'skipped' {
   try {
@@ -89,6 +100,8 @@ const state = reactive({
   viewMode: 'auto' as ActiveAppMode,
   replayTick: 0,
   toast: '',
+  tripSaveWarning: '',
+  conflictDrafts: conflictDraftKeys(),
   routeWarning: null as { title: string; message: string } | null,
   routeDiff: null as null | {
     dayId: string
@@ -127,9 +140,76 @@ const addDaysIso = (base: string, off: number) => {
 }
 
 
-function flushTrip() { clearTimeout(persistTimer); persistTimer = undefined; try { localStorage.setItem(tripKey(state.settings.mapMode), JSON.stringify(state.trip)) } catch {} }
-if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushTrip)
-watch(() => state.trip, () => { clearTimeout(persistTimer); persistTimer = window.setTimeout(flushTrip, 250) }, { deep: true })
+// Separate the raw storage baseline from the sanitized in-memory snapshot:
+// normalization alone is not an edit. In particular an idle tab must never
+// write its stale copy during unload, mode switching or another flush.
+let tripBaseline = { raw: initial.raw, snapshot: JSON.stringify(initTrip) }
+let draftKey: string | undefined
+
+function beginTripPersistence(raw: string | null, trip: Trip, forceDirty = false) {
+  tripBaseline = { raw, snapshot: forceDirty ? '' : JSON.stringify(trip) }
+  draftKey = undefined
+  state.tripSaveWarning = ''
+}
+
+function flushTrip(seedMissing = false): boolean {
+  clearTimeout(persistTimer)
+  persistTimer = undefined
+  const key = tripKey(state.settings.mapMode)
+  const next = JSON.stringify(state.trip)
+  const dirty = next !== tripBaseline.snapshot
+  if (!dirty && !(seedMissing && tripBaseline.raw === null)) {
+    if (readTripRaw(key) !== tripBaseline.raw) state.tripSaveWarning = '其他标签页已更新行程，请重新加载后再编辑。'
+    else state.tripSaveWarning = ''
+    return true
+  }
+  try {
+    const current = localStorage.getItem(key)
+    if (current === next) {
+      tripBaseline = { raw: current, snapshot: next }
+      state.tripSaveWarning = ''
+      return true
+    }
+    if (current !== tripBaseline.raw) {
+      if (!dirty) return true // another tab has already seeded this slot
+      // Do not replace the newer itinerary. Keep an independent, discoverable
+      // recovery copy for this tab, including IDs and check-in timestamps.
+      draftKey ??= CONFLICT_PREFIX + Date.now() + ':' + Math.random().toString(36).slice(2)
+      try {
+        localStorage.setItem(draftKey, next)
+        state.conflictDrafts = conflictDraftKeys()
+        state.tripSaveWarning = '其他标签页已修改行程；本页修改未覆盖原行程，已单独保存为冲突草稿。请导出草稿后重新加载。'
+      } catch {
+        state.tripSaveWarning = '其他标签页已修改行程，且草稿备份失败。请先导出本页行程，不要关闭或刷新。'
+      }
+      return false
+    }
+    localStorage.setItem(key, next)
+    tripBaseline = { raw: next, snapshot: next }
+    state.tripSaveWarning = ''
+    return true
+  } catch {
+    state.tripSaveWarning = '行程保存失败，请先导出本页行程，避免丢失修改。'
+    return false
+  }
+}
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!flushTrip()) { event.preventDefault(); event.returnValue = '' }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('storage', event => {
+    if (event.storageArea !== localStorage) return
+    if (event.key === null || event.key.startsWith(CONFLICT_PREFIX)) state.conflictDrafts = conflictDraftKeys()
+    if (event.key !== null && event.key !== tripKey(state.settings.mapMode)) return
+    if (readTripRaw(tripKey(state.settings.mapMode)) !== tripBaseline.raw &&
+        JSON.stringify(state.trip) === tripBaseline.snapshot) {
+      state.tripSaveWarning = '其他标签页已更新行程，请重新加载后再编辑。'
+    }
+  })
+}
+watch(() => state.trip, () => { clearTimeout(persistTimer); persistTimer = window.setTimeout(() => flushTrip(), 250) }, { deep: true })
 watch(() => state.settings, v => { persistSettings(v); document.documentElement.setAttribute('data-theme', v.mapTheme) }, { deep: true, immediate: true })
 
 async function resolveRegionOnlineOrPreset(
@@ -228,28 +308,36 @@ function createStore() {
     state.onboardingStep = Math.max(0, Math.min(ONBOARDING_STEP_COUNT - 1, step))
   }
   function restartOnboarding() {
+    if (!resetDemoTrip()) return
     state.onboardingStatus = 'pending'
     state.onboardingStep = 0
     try { localStorage.removeItem(K_ONB) } catch {}
     state.guideOpen = true
-    resetDemoTrip()
   }
 
-  function promoteToAmap() {
-    if (state.settings.mapMode === 'amap') return
+  function promoteToAmap(): boolean {
+    if (state.settings.mapMode === 'amap') return true
+    if (!flushTrip(true)) return false
+    if (readTripRaw(K_TAC) !== tripBaseline.raw) {
+      state.tripSaveWarning = '其他标签页已更新行程，请重新加载后再编辑。'
+      return false
+    }
     clearRouteDiff()
-    flushTrip()
     state.settings.mapMode = 'amap'
+    beginTripPersistence(readTripRaw(K_AMAP), state.trip, true)
     if (state.onboardingStatus === 'pending') finishOnboarding('done')
+    return true
   }
 
   function setMapMode(mode: 'tactical' | 'amap'): boolean {
     if (mode === state.settings.mapMode) return true
     if (mode === 'amap' && !hasAmapAvailable.value) { showToast('请先在「设置」中填入高德地图 JS Key 启用真实底图'); return false }
+    if (!flushTrip(true)) return false
     clearRouteDiff()
-    flushTrip()
+    const loaded = loadTrip(mode)
     state.settings.mapMode = mode
-    state.trip = loadTrip(mode)
+    state.trip = loaded.trip
+    beginTripPersistence(loaded.raw, loaded.trip)
     state.activeStopId = state.trip.stops[0]?.id || ''
     state.activeDayId = state.trip.stops[0]?.days[0]?.id || ''
     state.selectedWaypointId = null
@@ -273,8 +361,8 @@ function createStore() {
     }).catch(() => {})
     try { localStorage.removeItem(K_SEC); sessionStorage.removeItem(K_SEC) } catch {}
     if (!hasAmapAvailable.value) {
-      setMapMode('tactical')
-      showToast('已清空所有本地保存的密钥并切回离线模拟地图')
+      if (setMapMode('tactical')) showToast('已清空所有本地保存的密钥并切回离线模拟地图')
+      else showToast('已清空密钥；请先处理行程保存提示')
     } else {
       showToast('已清空个人密钥，已自动切回公共体验代理')
     }
@@ -461,7 +549,7 @@ function createStore() {
       title: titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength),
       scope: safeScope, center: resolved.center, days: [makeDay(name, 1, startDate, ts)]
     }
-    if (autoSwitchToAmap) promoteToAmap()
+    if (autoSwitchToAmap && !promoteToAmap()) return false
     if (replaceTrip) {
       state.trip = { id: `trip_${ts}`, createdAt: startDate, stops: [newStop] }
     } else {
@@ -514,7 +602,7 @@ function createStore() {
     const autoSwitchToAmap = prevMode === 'tactical' && hasAmapAvailable.value &&
       regionChanged && verifiedRealRegion && !isFictionalCityName(name) &&
       !!nextCenter && isAmapValidCoord(nextCenter.lng, nextCenter.lat) && otherStopsValid
-    if (autoSwitchToAmap) promoteToAmap()
+    if (autoSwitchToAmap && !promoteToAmap()) return false
     if (nextCenter) stop.center = nextCenter
     stop.name = name; stop.scope = safeScope
     stop.title = titleCheck.value || sliceChars(`${name}行程`, SECURITY_CONFIG.fields.tripTitle.maxLength)
@@ -575,7 +663,7 @@ function createStore() {
 
     const autoSwitchToAmap = prevMode === 'tactical' && hasAmapAvailable.value &&
       resolved.verified && !isFictionalCityName(name) && isAmapValidCoord(resolved.center.lng, resolved.center.lat)
-    if (autoSwitchToAmap) promoteToAmap()
+    if (autoSwitchToAmap && !promoteToAmap()) return false
 
     const baseIso = startDate && isValidIsoDate(startDate) ? startDate : fmtIso(new Date())
     const clampedDays = Math.max(
@@ -785,7 +873,7 @@ function createStore() {
         }
         partialAmapFallback = true
       } else if (canAutoSwitchToAmap) {
-        promoteToAmap()
+        if (!promoteToAmap()) return { ok: false, error: state.tripSaveWarning }
         promotedToAmap = true
       }
     }
@@ -842,18 +930,25 @@ function createStore() {
     if (current() && count) showToast(`已通过高德 POI 补全 ${count} 个地点坐标`)
   }
 
-  function resetDemoTrip() {
+  function resetDemoTrip(): boolean {
+    if (!flushTrip(true)) return false
+    if (state.settings.mapMode === 'tactical' && readTripRaw(K_TAC) !== tripBaseline.raw) {
+      state.tripSaveWarning = '其他标签页已更新行程，请重新加载后再编辑。'
+      return false
+    }
     clearRouteDiff()
-    flushTrip()
     const demo = createDemoTrip()
-    try { localStorage.setItem(K_TAC, JSON.stringify(demo)) } catch {}
+    const raw = state.settings.mapMode === 'tactical' ? tripBaseline.raw : readTripRaw(K_TAC)
     state.settings.mapMode = 'tactical'
     state.trip = demo
+    beginTripPersistence(raw, demo, true)
+    flushTrip()
     state.activeStopId = demo.stops[0].id
     state.activeDayId = demo.stops[0].days[0].id
     state.selectedWaypointId = null
     state.replayTick++
     showToast('已切回离线模拟地图并重置为洛圣都 48H 示例行程')
+    return true
   }
 
   function pushChatMessage(msg: ChatMessage) {
@@ -892,8 +987,19 @@ function createStore() {
     } finally { state.aiLoading = false }
   }
 
+  function readConflictDraft(key: string): { trip: Trip; raw: string } | null {
+    if (!key.startsWith(CONFLICT_PREFIX)) return null
+    const raw = readTripRaw(key), trip = parseTrip(raw)
+    return raw && trip ? { trip, raw } : null
+  }
+  function removeConflictDraft(key: string) {
+    if (!key.startsWith(CONFLICT_PREFIX)) return
+    try { localStorage.removeItem(key); state.conflictDrafts = conflictDraftKeys() }
+    catch { showToast('无法移除冲突草稿') }
+  }
+
   return {
-    state, amapAuth, hasAmapAvailable, isUsingPublicAmap, showOnboarding,
+    state, readConflictDraft, removeConflictDraft, amapAuth, hasAmapAvailable, isUsingPublicAmap, showOnboarding,
     activeStop, activeStopDays, activeDay, activeCity, activeTitle, activeScope, activeCenter, lastStopLastDate,
     activeDayDistanceKm, checkedCount, totalCount, lastCheckedIndex,
     setActiveStop, setActiveDay, toggleTheme, setMapMode, toggleMapMode, toggleKeyStorageMode, clearSensitiveKeys,

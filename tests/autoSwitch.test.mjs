@@ -32,8 +32,7 @@ const vite = await createServer({
 })
 after(() => vite.close())
 
-const { useTripStore } = await vite.ssrLoadModule('/src/core/store.ts')
-const store = useTripStore()
+let store, caseId = 0
 
 const K_TAC = 'waypoint_gta_trip_v4'
 const K_AMAP = 'waypoint_amap_trip_v2'
@@ -42,9 +41,12 @@ async function flushDebounce() {
   await new Promise(r => setTimeout(r, 320))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  if (store) await flushDebounce()
   ls.clear()
   ss.clear()
+  const { useTripStore } = await vite.ssrLoadModule('/src/core/store.ts?case=' + (++caseId))
+  store = useTripStore()
   store.state.settings.amapKey = 'test-amap-key'
   store.state.settings.amapSecurityCode = ''
   store.restartOnboarding()

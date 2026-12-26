@@ -172,7 +172,7 @@ async function handleSave() {
   const nextKey = draft.amapKey.trim(), hadAmapKey = !!s.amapKey
   const keyChanged = nextKey !== s.amapKey || draft.amapSecurityCode.trim() !== s.amapSecurityCode
   if (!(await commitDraft())) return
-  if (!nextKey && !hasPublicProxy && s.mapMode === 'amap') { store.setMapMode('tactical'); store.showToast('高德 Key 为空，已保存设置并切回模拟地图') }
+  if (!nextKey && !hasPublicProxy && s.mapMode === 'amap') { if (store.setMapMode('tactical')) store.showToast('高德 Key 为空，已保存设置并切回模拟地图'); else store.showToast('设置已保存，请先处理行程保存提示') }
   else if (!nextKey && hasPublicProxy && hadAmapKey) { store.showToast('已清空个人 Key，当前已回落至公共体验代理') }
   else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'tactical') { if (store.setMapMode('amap')) store.showToast('已保存高德 Key，已切换至高德地图（个人 Key）') }
   else if (nextKey && (!hadAmapKey || keyChanged) && s.mapMode === 'amap') { store.showToast('已保存并切换为个人高德 Key') }
